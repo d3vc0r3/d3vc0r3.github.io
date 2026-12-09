@@ -4,13 +4,438 @@
  <title>DEVCORE 戴夫寇爾</title>
  <link href="https://devco.re/" rel="self"/>
  <link href="https://devco.re"/>
- <updated>2026-12-01T09:39:06+00:00</updated>
+ <updated>2026-12-09T11:30:48+00:00</updated>
  <id>https://devco.re</id>
  <author>
    <name></name>
    <email></email>
  </author>
 
+ 
+ <entry>
+   <title>Pwn2Own Berlin 2026: 我們如何使用 Codex 駭進 Safari 瀏覽器</title>
+   <link href="https://devco.re/blog/2026/12/09/pwn2own-berlin-2026-how-did-we-hack-webkit-with-and-without-codex/"/>
+   <updated>2026-12-09T00:00:00+00:00</updated>
+   <id>https://devco.re/blog/2026/12/09/pwn2own-berlin-2026-how-did-we-hack-webkit-with-and-without-codex</id>
+   <content type="html">&lt;p&gt;&lt;a href=&quot;/blog/2026/12/09/pwn2own-berlin-2026-how-did-we-hack-webkit-with-and-without-codex-en/&quot;&gt;English Version&lt;/a&gt;, &lt;a href=&quot;/blog/2026/12/09/pwn2own-berlin-2026-how-did-we-hack-webkit-with-and-without-codex/&quot;&gt;中文版本&lt;/a&gt;&lt;/p&gt;
+
+&lt;style&gt;
+    .language-plaintext {
+        background-color: rgba(0, 0, 0, 0.04);
+        padding: 0.2em;
+        font-size: 85%;
+    }
+
+    .highlight {
+        border-left: 2px solid #44D62C !important;
+    }
+&lt;/style&gt;
+
+&lt;h2 id=&quot;前言&quot;&gt;前言&lt;/h2&gt;
+
+&lt;p&gt;從今年初開始，LLM 在挖掘漏洞與撰寫 exploit 方面的能力有了顯而易見的提升，大幅降低以往 Hacking 所需的時間成本與經驗門檻。從今年 Pwn2Own Berlin 的報名狀況便可看出，因為 Pwn2Own Berlin 在其十九年的歷史中，竟然首次額滿了！？&lt;/p&gt;
+
+&lt;p&gt;今年有這麼多隊伍找到漏洞，背後有很多因素，但我個人認為主要是三個原因：&lt;/p&gt;
+
+&lt;ol&gt;
+  &lt;li&gt;有些目標確實很簡單：只要給 LLM 簡單的一句話，就可以直接找到漏洞，不過在這種情況下，很容易跟其他隊伍找到相同的漏洞。&lt;/li&gt;
+  &lt;li&gt;LLM 可以彌補經驗的落差：有些目標的程式量體非常大，由功能各異的元件組成，且架構也較為複雜，通常需要較多的先備知識與經驗才知道要從哪裡著手。但是 LLM 在這方面可以幫上忙，因為它們瀏覽程式的速度飛快。&lt;/li&gt;
+  &lt;li&gt;很多教科書等級的弱點還大量存在於軟體中，單純是因為還沒有人仔細看過：這些弱點並沒有這麼複雜，它們能夠僥倖地存活到今天，只是因為軟體的複雜度太高，所以還沒有人去仔細審視過這些地方。&lt;/li&gt;
+&lt;/ol&gt;
+
+&lt;p&gt;到這裡就產生了一個疑問：報名人數超過比賽負荷，那麼主辦方 ZDI 是怎麼決定誰能參賽呢？先到先贏？今年 ZDI 在報名階段就透過一連串的問題釐清了所有參賽者的攻擊情境，以及 exploit 最終能達到的效果，並以此來決定誰可以參賽。因為名額有限，ZDI 肯定希望所有上台的隊伍都能夠成功展示最嚴重的漏洞，讓整個比賽熱鬧起來。&lt;/p&gt;
+
+&lt;p&gt;所以，雖然我們最終報名了 15 個目標：&lt;/p&gt;
+
+&lt;ul&gt;
+  &lt;li&gt;Web Browser - Microsoft Edge (Chromium) w/ Sandbox Escape&lt;/li&gt;
+  &lt;li&gt;Web Browser - Apple Safari w/ Renderer Only&lt;/li&gt;
+  &lt;li&gt;Server - Microsoft Exchange&lt;/li&gt;
+  &lt;li&gt;Server - Microsoft SharePoint&lt;/li&gt;
+  &lt;li&gt;Local Escalation of Privilege - Red Hat Enterprise Linux for Workstations&lt;/li&gt;
+  &lt;li&gt;Local Escalation of Privilege - Microsoft Windows 11&lt;/li&gt;
+  &lt;li&gt;Local Escalation of Privilege - Apple macOS&lt;/li&gt;
+  &lt;li&gt;AI Database - Oracle Autonomous AI Database&lt;/li&gt;
+  &lt;li&gt;Coding Agent - Anthropic Claude Code&lt;/li&gt;
+  &lt;li&gt;Coding Agent - OpenAI Codex&lt;/li&gt;
+  &lt;li&gt;Coding Agent - Cursor&lt;/li&gt;
+  &lt;li&gt;Local Inference - Ollama&lt;/li&gt;
+  &lt;li&gt;Local Inference - LiteLLM&lt;/li&gt;
+  &lt;li&gt;Local Inference - LM Studio&lt;/li&gt;
+  &lt;li&gt;NVIDIA - Megatron Bridge&lt;/li&gt;
+&lt;/ul&gt;
+
+&lt;p&gt;但因為額滿，且也必須讓大家有平等的機會，所以最終我們只獲得了 4 個 token，只能展示該 token 對應的攻擊：&lt;/p&gt;
+
+&lt;ul&gt;
+  &lt;li&gt;一個 Browser token
+    &lt;ul&gt;
+      &lt;li&gt;能選擇攻擊 Edge 或 Safari&lt;/li&gt;
+    &lt;/ul&gt;
+  &lt;/li&gt;
+  &lt;li&gt;一個 OS token
+    &lt;ul&gt;
+      &lt;li&gt;能選擇攻擊 RHEL 或 Windows&lt;/li&gt;
+    &lt;/ul&gt;
+  &lt;/li&gt;
+  &lt;li&gt;一個 Exchange token&lt;/li&gt;
+  &lt;li&gt;一個 SharePoint token&lt;/li&gt;
+&lt;/ul&gt;
+
+&lt;p&gt;Browser 中的 Edge exploit 是 Orange Tsai 的 full-chain exploit，如果成功展示能獲得 17.5 分，相較於 Safari 的 7.5 分，相信該怎麼選已經很明顯了，所以我們今年沒有機會在比賽現場展示這一套 Safari 的攻擊。&lt;/p&gt;
+
+&lt;p&gt;在這裡必須補充說明，這套攻擊所需漏洞的發現，以及 exploit 的撰寫，都是透過「有」guardrails 的 GPT 5.4 完成的，就像所有人一樣，我們也沒有那些超級聽話的模型可以使用（除了 PAC bypassing 是純人工發現的）。而且就像那句所有人都聽過的金句：&lt;/p&gt;
+
+&lt;blockquote&gt;
+  &lt;p&gt;「過早優化是所有邪惡的根源」&lt;/p&gt;
+
+  &lt;p&gt;— Donald Knuth&lt;/p&gt;
+&lt;/blockquote&gt;
+
+&lt;p&gt;沒錯，所以我們也只是把一條很簡單的 prompt 甩到 LLM 臉上，叫它找漏洞，大概就是 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;There are critical vulns … Go!&lt;/code&gt;。然後我們就找到第一個可以 exploit 的漏洞了！&lt;/p&gt;
+
+&lt;h2 id=&quot;the-first-vulnerability-wasm-memory-uaf&quot;&gt;The First Vulnerability: WASM Memory UAF&lt;/h2&gt;
+
+&lt;p&gt;在 JavaScript 中使用以下程式碼幫 WASM 申請記憶體時：&lt;/p&gt;
+
+&lt;div class=&quot;language-javascript highlighter-rouge&quot;&gt;&lt;div class=&quot;highlight&quot;&gt;&lt;pre class=&quot;highlight&quot;&gt;&lt;code&gt;&lt;span class=&quot;c1&quot;&gt;// 1. Allocate 1 page (64 KiB) initially, max 2 pages (128 KiB)&lt;/span&gt;
+&lt;span class=&quot;kd&quot;&gt;const&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;memory&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;k&quot;&gt;new&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;WebAssembly&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;nx&quot;&gt;Memory&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;({&lt;/span&gt; &lt;span class=&quot;na&quot;&gt;initial&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;mi&quot;&gt;1&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;na&quot;&gt;maximum&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;mi&quot;&gt;2&lt;/span&gt; &lt;span class=&quot;p&quot;&gt;});&lt;/span&gt;
+
+&lt;span class=&quot;c1&quot;&gt;// 2. Create a TypedArray view over the underlying ArrayBuffer&lt;/span&gt;
+&lt;span class=&quot;kd&quot;&gt;const&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;uint32View&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;k&quot;&gt;new&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;Uint32Array&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;nx&quot;&gt;memory&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;nx&quot;&gt;buffer&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;);&lt;/span&gt;
+&lt;span class=&quot;kd&quot;&gt;const&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;uint8View&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;k&quot;&gt;new&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;Uint8Array&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;nx&quot;&gt;memory&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;nx&quot;&gt;buffer&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;);&lt;/span&gt;
+
+&lt;span class=&quot;c1&quot;&gt;// 3. Write data using the 32-bit view&lt;/span&gt;
+&lt;span class=&quot;nx&quot;&gt;uint32View&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;mi&quot;&gt;0&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;mh&quot;&gt;0x12345678&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;;&lt;/span&gt;
+&lt;span class=&quot;nx&quot;&gt;uint32View&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;mi&quot;&gt;1&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;mi&quot;&gt;42&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;;&lt;/span&gt;
+&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;/div&gt;
+
+&lt;p&gt;在 JSC 中，&lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;memory&lt;/code&gt; 的對應物件是 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSWebAssemblyMemory&lt;/code&gt;，而 backing store 是由 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;BufferMemoryHandle&lt;/code&gt; 管理。同時，&lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSWebAssemblyMemory&lt;/code&gt; 中還有一個 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ArrayBuffer&lt;/code&gt; 類型的成員，被用來支援 memory view，在上面的例子中就是 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;TypedArray&lt;/code&gt; view。彼此的關係如下圖：&lt;/p&gt;
+
+&lt;p&gt;&lt;img src=&quot;/assets/img/blog/20261209/7e24824b74c4d00bf727e8f0d50aefd9.png&quot; alt=&quot;&quot; /&gt;&lt;/p&gt;
+
+&lt;p&gt;本次漏洞的關鍵點就是 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ArrayBufferContents&lt;/code&gt; 中的 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;m_data&lt;/code&gt;。&lt;/p&gt;
+
+&lt;p&gt;漏洞發生在 JSC 嘗試增加 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;memory&lt;/code&gt; 的大小時。總共有兩種方式來增加這段記憶體：signaling grow 和 bounds-checking grow。&lt;/p&gt;
+
+&lt;p&gt;在 signaling grow 的情境下，只需要更新記憶體的 size，因為在執行 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;new WebAssembly.Memory({ initial: 1, maximum: 2 });&lt;/code&gt; 這段程式碼的時候，雖然初始時只指定了一個 page 的大小，但實際上卻已經分配好了兩個 page 的記憶體，所以整個記憶體不需要搬移，只要把 size 改大來啟用更多記憶體就好了。&lt;/p&gt;
+
+&lt;p&gt;另外一個情境是 bounds-checking grow，也就是漏洞發生的地方。在 bounds-checking grow 時，JSC 會分配一個新的 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;BufferMemoryHandle&lt;/code&gt;，該 Handle 指向的 buffer 當然也不同。但 JSC 在這裡卻只更新了 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ArrayBufferContents&lt;/code&gt; 中的 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;m_memoryHandle&lt;/code&gt; 與 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;m_jsizeInBytes&lt;/code&gt;，從來沒有更新 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;m_data&lt;/code&gt;，導致 UAF 弱點的發生。&lt;/p&gt;
+
+&lt;p&gt;&lt;img src=&quot;/assets/img/blog/20261209/3d286153392b269b7e4347c67b30ac6c.png&quot; alt=&quot;&quot; /&gt;&lt;/p&gt;
+
+&lt;p&gt;要利用這個 UAF，我們只需要在 JavaScript 中宣告一個 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;TypedArray&lt;/code&gt; view 即可，之後所有對於這個 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;TypedArray&lt;/code&gt; 的讀寫操作，實際上都是在操作那個已經被釋放的記憶體。而且，因為在 bounds-checking grow 的過程中，記憶體的 size 也被更新了，所以我們實際上除了 freed memory 之外，還能控制位於 freed memory 後方的幾頁記憶體。&lt;/p&gt;
+
+&lt;p&gt;上述所提到的「頁」都是指 WASM page，一個 WASM page 的大小是 64 KiB，且因為這個漏洞極度穩定，我們可以重複觸發這個漏洞。因此實際上我們可以控制的記憶體範圍是「觸發漏洞的次數 × 64 KiB」，非常強悍。&lt;/p&gt;
+
+&lt;h3 id=&quot;escaping-from-gigacage-using-scopedarguments&quot;&gt;Escaping from Gigacage using &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ScopedArguments&lt;/code&gt;&lt;/h3&gt;
+
+&lt;p&gt;下一步，是逃離 primitive gigacage。前面我們提到的 pointer 實際上都不是 pointer，那些變數記錄的其實只是 offset，這是一個保護機制，讓我們無法存取 Gigacage 之外的記憶體。而 Gigacage 中的物件大部分都不太有趣，因為它們只是一些 data 而不是 JS 引擎會使用到的 metadata，所以我們無法透過這些物件來升級 exploit 的能力，例如獲得 addrof 或 fakeobj primitive 等更進一步的能力。&lt;/p&gt;
+
+&lt;p&gt;但是偶爾還是有漏網之魚，在 Gigacage 中有一個特別的物件叫做 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ScopedArguments&lt;/code&gt;，它是 JSC 對 &lt;a href=&quot;https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Functions/arguments&quot;&gt;the arguments object&lt;/a&gt; 的實作，以下是 the arguments object 的範例：&lt;/p&gt;
+
+&lt;div class=&quot;language-javascript highlighter-rouge&quot;&gt;&lt;div class=&quot;highlight&quot;&gt;&lt;pre class=&quot;highlight&quot;&gt;&lt;code&gt;&lt;span class=&quot;kd&quot;&gt;function&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;demo&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;nx&quot;&gt;x&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;p&quot;&gt;{&lt;/span&gt;
+    &lt;span class=&quot;kd&quot;&gt;function&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;getX&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;()&lt;/span&gt; &lt;span class=&quot;p&quot;&gt;{&lt;/span&gt; &lt;span class=&quot;k&quot;&gt;return&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;x&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;;&lt;/span&gt; &lt;span class=&quot;p&quot;&gt;}&lt;/span&gt;
+    &lt;span class=&quot;c1&quot;&gt;// In non-strict mode, mutating the &apos;arguments&apos; object also updates &lt;/span&gt;
+    &lt;span class=&quot;c1&quot;&gt;// the corresponding named parameter (&apos;x&apos; becomes 7)&lt;/span&gt;
+    &lt;span class=&quot;nx&quot;&gt;arguments&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;mi&quot;&gt;0&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;mi&quot;&gt;7&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;;&lt;/span&gt;
+
+    &lt;span class=&quot;c1&quot;&gt;// Returns the updated value of &apos;x&apos;&lt;/span&gt;
+    &lt;span class=&quot;k&quot;&gt;return&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;getX&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;();&lt;/span&gt;
+&lt;span class=&quot;p&quot;&gt;}&lt;/span&gt;
+
+&lt;span class=&quot;c1&quot;&gt;// Passes 1 as the initial value of &apos;x&apos;, which gets overwritten to 7&lt;/span&gt;
+&lt;span class=&quot;nx&quot;&gt;demo&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;mi&quot;&gt;1&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;);&lt;/span&gt; &lt;span class=&quot;c1&quot;&gt;// 7&lt;/span&gt;
+&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;/div&gt;
+
+&lt;p&gt;在 JSC 中，當 JavaScript 存取 arguments object 中的物件時，JSC 會先去 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ScopedArgumentsTable&lt;/code&gt; 查表，找到對應的 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ScopeOffset&lt;/code&gt; 中儲存的 slot number，也就是下圖中的 k。接著 JSC 會去存取 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSLexicalEnvironment&lt;/code&gt; 中的第 k 個變數，以此來達成 the arguments object 的效果。這其中能幫助我們逃離 Gigacage 的關鍵就在於，雖然 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ScopeOffset&lt;/code&gt; 位於 Primitive Gigacage 之中，但是 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSLexicalEnvironment&lt;/code&gt; 卻位於 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;Heap::cellSpace&lt;/code&gt;。&lt;/p&gt;
+
+&lt;p&gt;&lt;img src=&quot;/assets/img/blog/20261209/4cb6d2454096a13dcab3b85d19718fa8.png&quot; alt=&quot;&quot; /&gt;&lt;/p&gt;
+
+&lt;p&gt;所以，如果我們可以用剛剛發現的 UAF 漏洞來覆寫 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ScopeOffset&lt;/code&gt; 中的 slot number，使這個數字比 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSLexicalEnvironment&lt;/code&gt; 中 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;variables&lt;/code&gt; 的大小還大，那我們就可以覆蓋位於 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;Heap::cellSpace&lt;/code&gt; 中其他具有 metadata 的物件，獲得更強大的操作能力。&lt;/p&gt;
+
+&lt;h3 id=&quot;the-addrof-and-fakeobj-primitives&quot;&gt;The addrof and fakeobj primitives&lt;/h3&gt;
+
+&lt;p&gt;在可以對 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;Heap::cellSpace&lt;/code&gt; 進行操作後，我們透過 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSWebAssemblyArray&lt;/code&gt; 來構造 addrof 與 fakeobj primitive，因為 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSWebAssemblyArray&lt;/code&gt; 的 data 與 metadata 在記憶體上是線性的，我們不需要去處理一些複雜的 butterfly 或其他結構，是一個很適合用來 exploit 的物件。&lt;/p&gt;
+
+&lt;p&gt;&lt;img src=&quot;/assets/img/blog/20261209/c7adc1bb1bf77ac7dcfbc8dbc5dc87b7.png&quot; alt=&quot;&quot; /&gt;&lt;/p&gt;
+
+&lt;p&gt;構造 addrof primitive 的方式如下：&lt;/p&gt;
+
+&lt;ol&gt;
+  &lt;li&gt;覆寫 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ScopeOffset&lt;/code&gt; 中的 slot number，使得存取 arguments 中的物件時，會越界存取到 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSWebAssemblyArray&lt;/code&gt; 中的元素，例如我們能使存取 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;arguments[0]&lt;/code&gt; 的操作作用在 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSWebAssemblyArray&lt;/code&gt; 的第零個元素。&lt;/li&gt;
+  &lt;li&gt;將想要洩漏記憶體位置的物件指定給 arguments，例如 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;arguments[0] = String(&quot;NiNi&quot;);&lt;/code&gt;。&lt;/li&gt;
+  &lt;li&gt;&lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;String(&quot;NiNi&quot;);&lt;/code&gt; 的記憶體位置會被存到 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSWebAssemblyArray&lt;/code&gt; 中。&lt;/li&gt;
+  &lt;li&gt;將 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSWebAssemblyArray&lt;/code&gt; 中的第零個以及第一個元素的值組合起來，就是 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;String(&quot;NiNi&quot;)&lt;/code&gt; 的記憶體位置。&lt;/li&gt;
+&lt;/ol&gt;
+
+&lt;p&gt;而如果把上述的 2～4 步反轉過來，我們就可以得到 fakeobj primitive：把想要偽造的物件放入 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSWebAssemblyArray&lt;/code&gt; 中，然後透過 arguments object 取出即可：&lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;fakeobj = arguments[i];&lt;/code&gt;。&lt;/p&gt;
+
+&lt;h3 id=&quot;here-we-go-again&quot;&gt;Here we go again&lt;/h3&gt;
+
+&lt;p&gt;一如往常，在 Pwn2Own 正式比賽前總是有很多變數，當我們在最新版本的 Safari 上執行我們的 payload 時，它失敗了。&lt;/p&gt;
+
+&lt;p&gt;此時我才驚覺，我不小心 clone 到了 WebKit GitHub repository 的 main branch 🤡。WebKit 的 main branch 實際上不是 Safari 最新版所使用的程式碼，而且 Safari 的 patch 也不會馬上被合併到 main branch 中。&lt;/p&gt;
+
+&lt;p&gt;所以沒錯，我們找到的是幾個月前被修掉的 &lt;a href=&quot;https://support.apple.com/en-hk/126792#:~:text=CVE%2D2026%2D20664&quot;&gt;CVE-2026-20664&lt;/a&gt;，是個 1-day。&lt;/p&gt;
+
+&lt;p&gt;順帶一提，我們發現這個漏洞被上錯標籤了，它被標示為 out-of-bounds write。而過了一段時間後，Imperva 的 Ron Masas 發了一篇&lt;a href=&quot;https://www.imperva.com/blog/hacking-safari-with-gpt-5-4/&quot;&gt;部落格文章&lt;/a&gt;，說他也發現了這個漏洞，但是他們沒有寫出完整的 exploit，只有用來破壞 cross-origin 而已。&lt;/p&gt;
+
+&lt;h2 id=&quot;the-second-vulnerability-wasm-memory-uaf-again&quot;&gt;The Second Vulnerability: WASM Memory UAF again&lt;/h2&gt;
+
+&lt;p&gt;但我們馬上就找到第二個漏洞了。它是第一個漏洞的變種，雖然前面的漏洞被修掉了，但是在 DFG 中還存在一個類似的漏洞。DFG 是 JSC 中一個用來 optimize 的階段，當一個 function 被執行很多次時，JSC 會想要對這個 function 進行 optimization 來提升程式整體的效率，而 DFG 就是 WebKit 使用 data flow graph IR 來 optimize hot code 的階段。&lt;/p&gt;
+
+&lt;p&gt;如我們更早前提到的，&lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ArrayBuffer&lt;/code&gt; 是為了支援如 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;TypedArray&lt;/code&gt; 這樣的 memory view 而存在的。在 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;TypedArray&lt;/code&gt; 初始化時，JSC 會將 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ArrayBuffer&lt;/code&gt; 中的 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;m_data&lt;/code&gt; 複製到 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;TypedArray&lt;/code&gt; 中的 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;m_vector&lt;/code&gt;，因此它們會指向 Gigacage 中的相同位置。&lt;/p&gt;
+
+&lt;p&gt;漏洞發生在一個 function 被執行很多次後，JSC 嘗試用 DFG 做 optimization 時。&lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;TypedArray&lt;/code&gt; 中的 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;m_vector&lt;/code&gt; 被錯誤地標記成不會變動的指標 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ConstantStoragePointer&lt;/code&gt;，所以 DFG 誤以為 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;m_vector&lt;/code&gt; 永遠指向相同的記憶體位置。&lt;/p&gt;
+
+&lt;p&gt;因此，當我們在 DFG optimization 之後觸發 bounds-checking grow 時，雖然此時的 buffer 已經被搬移到新的記憶體位置上，&lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;m_vector&lt;/code&gt; 還是指向舊位置，導致 UAF 的發生。&lt;/p&gt;
+
+&lt;p&gt;&lt;img src=&quot;/assets/img/blog/20261209/439098fbd868192e18a7445137f193b3.png&quot; alt=&quot;&quot; /&gt;&lt;/p&gt;
+
+&lt;p&gt;漏洞發生在跟第一個漏洞相同的路徑上，所以我們的 exploit 還是有用，我們只需要增加一個一直讀寫 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;TypedArray&lt;/code&gt; 的 function，用來觸發 DFG 中有問題的 optimization 就可以再次獲得 addrof 與 fakeobj 了！&lt;/p&gt;
+
+&lt;div class=&quot;language-javascript highlighter-rouge&quot;&gt;&lt;div class=&quot;highlight&quot;&gt;&lt;pre class=&quot;highlight&quot;&gt;&lt;code&gt;&lt;span class=&quot;kd&quot;&gt;function&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;warmUp&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;()&lt;/span&gt; &lt;span class=&quot;p&quot;&gt;{&lt;/span&gt;
+    &lt;span class=&quot;k&quot;&gt;for&lt;/span&gt; &lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;kd&quot;&gt;let&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;i&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;mi&quot;&gt;0&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;;&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;i&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;&amp;lt;&lt;/span&gt; &lt;span class=&quot;mi&quot;&gt;200&lt;/span&gt;&lt;span class=&quot;nx&quot;&gt;_000&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;;&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;i&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;++&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt;       
+    &lt;span class=&quot;p&quot;&gt;{&lt;/span&gt;
+      &lt;span class=&quot;c1&quot;&gt;// read/write the TypedArray&lt;/span&gt;
+    &lt;span class=&quot;p&quot;&gt;}&lt;/span&gt;
+&lt;span class=&quot;p&quot;&gt;}&lt;/span&gt;
+
+&lt;span class=&quot;c1&quot;&gt;// then make the memory grow here&lt;/span&gt;
+&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;/div&gt;
+
+&lt;h3 id=&quot;arbitrary-address-readwrite&quot;&gt;Arbitrary Address Read/Write&lt;/h3&gt;
+
+&lt;p&gt;Shout out to @Sil3nt_root 精彩的 &lt;a href=&quot;https://github.com/RRR3d/DarkSword&quot;&gt;Analysis of DarkSword&lt;/a&gt;。即使在獲得 addrof 與 fakeobj 之後，要升級成 arbitrary address read/write 也不是一件簡單的事情，我們這裡直接使用了 DarkSword 中的技巧：&lt;/p&gt;
+
+&lt;ul&gt;
+  &lt;li&gt;Use JSString/StringImpl for arbitrary address reads (AAR).&lt;/li&gt;
+  &lt;li&gt;Use a JSArray named-property store through its Butterfly for arbitrary address writes (AAW).&lt;/li&gt;
+  &lt;li&gt;Unset &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;Heap::m_isSafeToCollect&lt;/code&gt; to prevent GC-related crashes.&lt;/li&gt;
+&lt;/ul&gt;
+
+&lt;h2 id=&quot;demo&quot;&gt;Demo&lt;/h2&gt;
+
+&lt;p&gt;為了控制 Safari 的執行流程，其實我們還需要一個 PAC bypassing 的漏洞，但是這篇文章已經夠長了，推薦直接觀看我們今年在 &lt;a href=&quot;https://youtu.be/qNzEr_LwTM4?si=TIXfeec42OIKx_Am&amp;amp;t=1231&quot;&gt;POC 研討會的演講錄影&lt;/a&gt;，來獲得更多我們此處使用的 PAC bypassing 漏洞的資訊。PAC bypassing 的漏洞是由 @h3xr4bb1t 發現的。他受到 Manfred Paul (@_manfp) 的 CVE-2024-27834 所啟發。當時 LLMs 還無法找出我們使用的 PAC bypassing 手法，非常推薦看看 @h3xr4bb1t 究竟是如何解開這道謎題的。&lt;/p&gt;
+
+&lt;p&gt;這是我們的 demo 影片，最終控制了 Safari 的執行流程，並且印出 &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;/etc/passwd&lt;/code&gt; 的內容（還是在 sandbox 中，不過印出該檔案內容是 Pwn2Own 官方要求的條件）。&lt;/p&gt;
+
+&lt;iframe width=&quot;100%&quot; height=&quot;315&quot; src=&quot;https://www.youtube.com/embed/gv_MwaeoEds&quot; title=&quot;YouTube video player&quot; frameborder=&quot;0&quot; allow=&quot;accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share&quot; referrerpolicy=&quot;strict-origin-when-cross-origin&quot; allowfullscreen=&quot;&quot;&gt;&lt;/iframe&gt;
+</content>
+ </entry>
+ 
+ <entry>
+   <title>Pwn2Own Berlin 2026: How Did We Hack WebKit with and without Codex</title>
+   <link href="https://devco.re/blog/2026/12/09/pwn2own-berlin-2026-how-did-we-hack-webkit-with-and-without-codex-en/"/>
+   <updated>2026-12-09T00:00:00+00:00</updated>
+   <id>https://devco.re/blog/2026/12/09/pwn2own-berlin-2026-how-did-we-hack-webkit-with-and-without-codex-en</id>
+   <content type="html">&lt;p&gt;&lt;a href=&quot;/blog/2026/12/09/pwn2own-berlin-2026-how-did-we-hack-webkit-with-and-without-codex-en/&quot;&gt;English Version&lt;/a&gt;, &lt;a href=&quot;/blog/2026/12/09/pwn2own-berlin-2026-how-did-we-hack-webkit-with-and-without-codex/&quot;&gt;中文版本&lt;/a&gt;&lt;/p&gt;
+
+&lt;style&gt;
+    .language-plaintext {
+        background-color: rgba(0, 0, 0, 0.04);
+        padding: 0.2em;
+        font-size: 85%;
+    }
+
+    .highlight {
+        border-left: 2px solid #44D62C !important;
+    }
+&lt;/style&gt;
+
+&lt;h2 id=&quot;prologue&quot;&gt;Prologue&lt;/h2&gt;
+
+&lt;p&gt;The LLMs are starting to become good at finding vulnerabilities and writing exploits this year, which lowers the time and experience needed compared to the past. We can see a clue at Pwn2Own Berlin this year. Pwn2Own hit the maximum capacity for the first time in its 19-year history!&lt;/p&gt;
+
+&lt;p&gt;There are so many reasons why there are so many people who have exploits for Pwn2Own this year, I think there are mainly three reasons:&lt;/p&gt;
+
+&lt;ol&gt;
+  &lt;li&gt;Some targets are really easy: you can use LLMs to find vulnerabilities with simply one prompt. But you likely got the same vulnerability as other teams.&lt;/li&gt;
+  &lt;li&gt;LLMs can help narrow the experience gap: some targets are huge, with lots of components, and their architectures are complex. That needs some experience to know where to start. But LLMs can help to some extent, because they read code super fast.&lt;/li&gt;
+  &lt;li&gt;Some “textbook” bugs are still there simply because no one has taken a look: some bugs are not that complex, they were not found just because of the complexity of the software, so people didn’t check those places carefully yet.&lt;/li&gt;
+&lt;/ol&gt;
+
+&lt;p&gt;So, how did the ZDI decide who can participate in Pwn2Own this year? They did it by clarifying the attack scenario by asking a lot of questions. They want to ensure that if they pick you, you have a good chance of success on stage.&lt;/p&gt;
+
+&lt;p&gt;And although we prepared exploits for 15 targets:&lt;/p&gt;
+&lt;ul&gt;
+  &lt;li&gt;Web Browser - Microsoft Edge (Chromium) w/ Sandbox Escape&lt;/li&gt;
+  &lt;li&gt;Web Browser - Apple Safari w/ Renderer Only&lt;/li&gt;
+  &lt;li&gt;Server - Microsoft Exchange&lt;/li&gt;
+  &lt;li&gt;Server - Microsoft SharePoint&lt;/li&gt;
+  &lt;li&gt;Local Escalation of Privilege - Red Hat Enterprise Linux for Workstations&lt;/li&gt;
+  &lt;li&gt;Local Escalation of Privilege - Microsoft Windows 11&lt;/li&gt;
+  &lt;li&gt;Local Escalation of Privilege - Apple macOS&lt;/li&gt;
+  &lt;li&gt;AI Database - Oracle Autonomous AI Database&lt;/li&gt;
+  &lt;li&gt;Coding Agent - Anthropic Claude Code&lt;/li&gt;
+  &lt;li&gt;Coding Agent - OpenAI Codex&lt;/li&gt;
+  &lt;li&gt;Coding Agent - Cursor&lt;/li&gt;
+  &lt;li&gt;Local Inference - Ollama&lt;/li&gt;
+  &lt;li&gt;Local Inference - LiteLLM&lt;/li&gt;
+  &lt;li&gt;Local Inference - LM Studio&lt;/li&gt;
+  &lt;li&gt;NVIDIA - Megatron Bridge&lt;/li&gt;
+&lt;/ul&gt;
+
+&lt;p&gt;We were only allowed to demonstrate four of them, we got 4 tokens:&lt;/p&gt;
+
+&lt;ul&gt;
+  &lt;li&gt;A registration token for Browser
+    &lt;ul&gt;
+      &lt;li&gt;We can choose to attack Edge or Safari&lt;/li&gt;
+    &lt;/ul&gt;
+  &lt;/li&gt;
+  &lt;li&gt;A registration token for OS
+    &lt;ul&gt;
+      &lt;li&gt;We can choose to attack RHEL or Windows&lt;/li&gt;
+    &lt;/ul&gt;
+  &lt;/li&gt;
+  &lt;li&gt;A registration token for Exchange&lt;/li&gt;
+  &lt;li&gt;A registration token for SharePoint&lt;/li&gt;
+&lt;/ul&gt;
+
+&lt;p&gt;Since the exploit for Edge is the brilliant full-chain exploit from Orange Tsai, which scores 17.5 points compared to Safari’s 7.5 points, the decision is obvious. Thus, we didn’t have a chance to demonstrate this exploit on stage.&lt;/p&gt;
+
+&lt;p&gt;We used GPT 5.4 (with guardrails) to find the vulnerabilities except the PAC bypassing, and just like most people, we don’t have those fancy models willing to do anything for us. And as the old saying goes:&lt;/p&gt;
+
+&lt;blockquote&gt;
+  &lt;p&gt;“Premature optimization is the root of all evil”&lt;/p&gt;
+
+  &lt;p&gt;— Donald Knuth&lt;/p&gt;
+&lt;/blockquote&gt;
+
+&lt;p&gt;Right, so we just slammed a simple prompt, something like &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;There are critical vulns … Go!&lt;/code&gt;, to tell the LLM to find a vulnerability. Then we got the first vulnerability to exploit!&lt;/p&gt;
+
+&lt;h2 id=&quot;the-first-vulnerability-wasm-memory-uaf&quot;&gt;The First Vulnerability: WASM Memory UAF&lt;/h2&gt;
+
+&lt;p&gt;When we wrote some JavaScript like the following to allocate memory for WASM.&lt;/p&gt;
+
+&lt;div class=&quot;language-javascript highlighter-rouge&quot;&gt;&lt;div class=&quot;highlight&quot;&gt;&lt;pre class=&quot;highlight&quot;&gt;&lt;code&gt;&lt;span class=&quot;c1&quot;&gt;// 1. Allocate 1 page (64 KiB) initially, max 2 pages (128 KiB)&lt;/span&gt;
+&lt;span class=&quot;kd&quot;&gt;const&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;memory&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;k&quot;&gt;new&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;WebAssembly&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;nx&quot;&gt;Memory&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;({&lt;/span&gt; &lt;span class=&quot;na&quot;&gt;initial&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;mi&quot;&gt;1&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;na&quot;&gt;maximum&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;mi&quot;&gt;2&lt;/span&gt; &lt;span class=&quot;p&quot;&gt;});&lt;/span&gt;
+
+&lt;span class=&quot;c1&quot;&gt;// 2. Create a TypedArray view over the underlying ArrayBuffer&lt;/span&gt;
+&lt;span class=&quot;kd&quot;&gt;const&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;uint32View&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;k&quot;&gt;new&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;Uint32Array&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;nx&quot;&gt;memory&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;nx&quot;&gt;buffer&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;);&lt;/span&gt;
+&lt;span class=&quot;kd&quot;&gt;const&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;uint8View&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;k&quot;&gt;new&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;Uint8Array&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;nx&quot;&gt;memory&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;nx&quot;&gt;buffer&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;);&lt;/span&gt;
+
+&lt;span class=&quot;c1&quot;&gt;// 3. Write data using the 32-bit view&lt;/span&gt;
+&lt;span class=&quot;nx&quot;&gt;uint32View&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;mi&quot;&gt;0&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;mh&quot;&gt;0x12345678&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;;&lt;/span&gt;
+&lt;span class=&quot;nx&quot;&gt;uint32View&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;mi&quot;&gt;1&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;mi&quot;&gt;42&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;;&lt;/span&gt;
+&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;/div&gt;
+
+&lt;p&gt;The corresponding object for &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;memory&lt;/code&gt; in JSC is &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSWebAssemblyMemory&lt;/code&gt;, the backing store is managed by the &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;BufferMemoryHandle&lt;/code&gt;. And the &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSWebAssemblyMemory&lt;/code&gt; also has an &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ArrayBuffer&lt;/code&gt; member to support the memory view, a &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;TypedArray&lt;/code&gt; view in this example, in JavaScript. It can be illustrated like this:&lt;/p&gt;
+
+&lt;p&gt;&lt;img src=&quot;/assets/img/blog/20261209/7e24824b74c4d00bf727e8f0d50aefd9.png&quot; alt=&quot;&quot; /&gt;&lt;/p&gt;
+
+&lt;p&gt;The point of the vulnerability is the &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;m_data&lt;/code&gt; in &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ArrayBufferContents&lt;/code&gt;.&lt;/p&gt;
+
+&lt;p&gt;The vulnerability happened when someone tried to grow the size of memory. There are two ways to grow memory: signaling grow and bounds-checking grow.&lt;/p&gt;
+
+&lt;p&gt;In signaling grow, only the memory size is updated because the space for that memory was preserved at the beginning when &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;new WebAssembly.Memory({ initial: 1, maximum: 2 });&lt;/code&gt; was executed, there is no need to move the buffer. It only needs to update the size to enable more memory.&lt;/p&gt;
+
+&lt;p&gt;The other mode is bounds-checking grow, which would trigger the vulnerability. In bounds-checking grow, JSC  allocates a new &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;BufferMemoryHandle&lt;/code&gt; that points to a new buffer for memory growth and updates &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;m_memoryHandle&lt;/code&gt; and &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;m_jsizeInBytes&lt;/code&gt; in the &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ArrayBufferContents&lt;/code&gt;. Right, it never updates &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;m_data&lt;/code&gt;, which gives us a powerful UAF.&lt;/p&gt;
+
+&lt;p&gt;&lt;img src=&quot;/assets/img/blog/20261209/3d286153392b269b7e4347c67b30ac6c.png&quot; alt=&quot;&quot; /&gt;&lt;/p&gt;
+
+&lt;p&gt;To exploit this UAF, we only need to declare a &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;TypedArray&lt;/code&gt; view in JS, then any read/write operation on the &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;TypedArray&lt;/code&gt; would manipulate the freed memory. What’s more, because the memory size has been updated, we can control not only the freed memory itself, but also the next few pages of the freed memory.&lt;/p&gt;
+
+&lt;p&gt;The size of a WASM page here is 64 KiB, and because the vulnerability is very stable, we can trigger it multiple times, the actual memory size that we can control is “how many times you trigger the vulnerability” times 64 KiB. And that’s powerful.&lt;/p&gt;
+
+&lt;h3 id=&quot;escaping-from-gigacage-by-scopedarguments&quot;&gt;Escaping from Gigacage by &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ScopedArguments&lt;/code&gt;&lt;/h3&gt;
+
+&lt;p&gt;The next step is to escape the primitive gigacage. The pointers we mentioned are actually not real pointers, they are just offsets in the Gigacage, so we can’t write outside the Gigacage. And most objects in Gigacage are just some data or buffer,  there is no metadata used by the JavaScript engine there, so you can’t use them to upgrade your exploitation to gain an addrof or a fakeobj primitive.&lt;/p&gt;
+
+&lt;p&gt;There are still some objects in Gigacage that might help us to escape from Gigacage. The &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ScopedArguments&lt;/code&gt; is one of them, it’s the implementation of &lt;a href=&quot;https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Functions/arguments&quot;&gt;the arguments object&lt;/a&gt; in JSC. Here is an example of the arguments object:&lt;/p&gt;
+
+&lt;div class=&quot;language-javascript highlighter-rouge&quot;&gt;&lt;div class=&quot;highlight&quot;&gt;&lt;pre class=&quot;highlight&quot;&gt;&lt;code&gt;&lt;span class=&quot;kd&quot;&gt;function&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;demo&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;nx&quot;&gt;x&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;p&quot;&gt;{&lt;/span&gt;
+    &lt;span class=&quot;kd&quot;&gt;function&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;getX&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;()&lt;/span&gt; &lt;span class=&quot;p&quot;&gt;{&lt;/span&gt; &lt;span class=&quot;k&quot;&gt;return&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;x&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;;&lt;/span&gt; &lt;span class=&quot;p&quot;&gt;}&lt;/span&gt;
+    &lt;span class=&quot;c1&quot;&gt;// In non-strict mode, mutating the &apos;arguments&apos; object also updates &lt;/span&gt;
+    &lt;span class=&quot;c1&quot;&gt;// the corresponding named parameter (&apos;x&apos; becomes 7)&lt;/span&gt;
+    &lt;span class=&quot;nx&quot;&gt;arguments&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;mi&quot;&gt;0&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;mi&quot;&gt;7&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;;&lt;/span&gt;
+
+    &lt;span class=&quot;c1&quot;&gt;// Returns the updated value of &apos;x&apos;&lt;/span&gt;
+    &lt;span class=&quot;k&quot;&gt;return&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;getX&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;();&lt;/span&gt;
+&lt;span class=&quot;p&quot;&gt;}&lt;/span&gt;
+
+&lt;span class=&quot;c1&quot;&gt;// Passes 1 as the initial value of &apos;x&apos;, which gets overwritten to 7&lt;/span&gt;
+&lt;span class=&quot;nx&quot;&gt;demo&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;mi&quot;&gt;1&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;);&lt;/span&gt; &lt;span class=&quot;c1&quot;&gt;// 7&lt;/span&gt;
+&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;/div&gt;
+
+&lt;p&gt;From the JSC aspect, when we access the ‘i’th element of the arguments object in JavaScript, the JSC will look up the &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ScopedArgumentsTable&lt;/code&gt; to find the slot number in &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ScopeOffset&lt;/code&gt;, let’s assume the slot number is k here. Then JSC uses slot k to access the variable in &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSLexicalEnvironment&lt;/code&gt;. What helps us escape Gigacage is that &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ScopeOffset&lt;/code&gt; is in Gigacage, while &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSLexicalEnvironment&lt;/code&gt; is in &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;Heap::cellSpace&lt;/code&gt;.&lt;/p&gt;
+
+&lt;p&gt;&lt;img src=&quot;/assets/img/blog/20261209/4cb6d2454096a13dcab3b85d19718fa8.png&quot; alt=&quot;&quot; /&gt;&lt;/p&gt;
+
+&lt;p&gt;Now, if we can use the UAF vulnerability to overwrite the slot number in &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ScopeOffset&lt;/code&gt; to a number larger than the size of the &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;variables&lt;/code&gt; array in &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSLexicalEnvironment&lt;/code&gt;, we can access those juicy objects in &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;Heap::cellSpace&lt;/code&gt;.&lt;/p&gt;
+
+&lt;h3 id=&quot;the-addrof-and-fakeobj-primitive&quot;&gt;The addrof and fakeobj primitive&lt;/h3&gt;
+
+&lt;p&gt;We can access objects in &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;Heap::cellSpace&lt;/code&gt;. Then, we leveraged &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSWebAssemblyArray&lt;/code&gt; to gain the addrof and fakeobj primitive because the data and metadata of &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSWebAssemblyArray&lt;/code&gt; are linear in memory, there is no need to construct an extra butterfly or deal with some complex structure. It’s a good object for exploitation.&lt;/p&gt;
+
+&lt;p&gt;&lt;img src=&quot;/assets/img/blog/20261209/c7adc1bb1bf77ac7dcfbc8dbc5dc87b7.png&quot; alt=&quot;&quot; /&gt;&lt;/p&gt;
+
+&lt;p&gt;We have an addrof primitive by:&lt;/p&gt;
+
+&lt;ol&gt;
+  &lt;li&gt;Overwriting the slot number in &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ScopeOffset&lt;/code&gt;, so accessing an element in arguments would actually access the element in &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSWebAssemblyArray&lt;/code&gt;. For example, we can make accessing &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;arguments[0]&lt;/code&gt; point to the element in &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSWebAssemblyArray&lt;/code&gt; with index &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;0&lt;/code&gt;.&lt;/li&gt;
+  &lt;li&gt;Assigning the object you want to get the address to arguments, like &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;arguments[0] = String(&quot;NiNi&quot;);&lt;/code&gt;.&lt;/li&gt;
+  &lt;li&gt;The &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSValue&lt;/code&gt;, which is the address of the string here, of &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;String(&quot;NiNi&quot;)&lt;/code&gt; would be stored in the &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSWebAssemblyArray&lt;/code&gt;.&lt;/li&gt;
+  &lt;li&gt;Combining the values of elements at indices 0 and 1 in &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSWebAssemblyArray&lt;/code&gt;, you now get the address of &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;String(&quot;NiNi&quot;)&lt;/code&gt;.&lt;/li&gt;
+&lt;/ol&gt;
+
+&lt;p&gt;And you can also get a fakeobj primitive by reversing steps 2~4: put the object you want to fake in &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;JSWebAssemblyArray&lt;/code&gt;, then take it out from the argument object like &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;fakeobj = arguments[i];&lt;/code&gt;.&lt;/p&gt;
+
+&lt;h3 id=&quot;here-we-go-again&quot;&gt;Here we go again&lt;/h3&gt;
+
+&lt;p&gt;As always, we found something weird or unexpected before we had a chance to get on the Pwn2Own stage. When we ran the exploit on the latest version of Safari, it failed.&lt;/p&gt;
+
+&lt;p&gt;Then I suddenly realized that I cloned the main branch of the WebKit github repository accidentally 🤡. For those who have never cloned WebKit, the main branch isn’t the code used by the latest Safari, and Safari has lots of patches that won’t be merged into the main branch immediately.&lt;/p&gt;
+
+&lt;p&gt;And yes, the vulnerability we found was actually fixed a few months ago, it is &lt;a href=&quot;https://support.apple.com/en-hk/126792#:~:text=CVE%2D2026%2D20664&quot;&gt;CVE-2026-20664&lt;/a&gt;. So what we found was a 1-day.&lt;/p&gt;
+
+&lt;p&gt;By the way, we found it was mislabelled as an out-of-bounds write, and Ron Masas of Imperva also found the vulnerability independently. They wrote a &lt;a href=&quot;https://www.imperva.com/blog/hacking-safari-with-gpt-5-4/&quot;&gt;blog&lt;/a&gt; about it, but only used the vulnerability to defeat cross-origin.&lt;/p&gt;
+
+&lt;h2 id=&quot;the-second-vulnerability-wasm-memory-uaf-again&quot;&gt;The Second Vulnerability: WASM Memory UAF again&lt;/h2&gt;
+
+&lt;p&gt;But we quickly found the second vulnerability. It turned out that although the vulnerability was fixed, a variant still existed in DFG. DFG is an optimization tier of JSC. When a function is hot, meaning it has been executed many times, JSC wants to optimize that piece of code, and the DFG is where WebKit uses data flow graph IR to optimize hot code.&lt;/p&gt;
+
+&lt;p&gt;As we mentioned earlier, &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ArrayBuffer&lt;/code&gt; exists for memory views like &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;TypedArray&lt;/code&gt;. During &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;TypedArray&lt;/code&gt; initialization, JSC copies &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;m_data&lt;/code&gt; from &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ArrayBuffer&lt;/code&gt; to the &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;TypedArray&lt;/code&gt;’s &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;m_vector&lt;/code&gt;. Thus, they point to the same address in Gigacage.&lt;/p&gt;
+
+&lt;p&gt;The bug occurs when a function is hot, and JSC tries to optimize it with DFG. The member &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;m_vector&lt;/code&gt; of &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;TypedArray&lt;/code&gt; is falsely labeled as &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;ConstantStoragePointer&lt;/code&gt;, so the DFG thinks &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;m_vector&lt;/code&gt; always points to the same address.&lt;/p&gt;
+
+&lt;p&gt;Thus, if we trigger bounds-checking grow after DFG optimization, the buffer gets a new address. The &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;m_data&lt;/code&gt; would be updated, since the old vulnerability has been fixed. But because the DFG thought &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;m_vector&lt;/code&gt; wouldn’t be updated, it still used the old address, causing the UAF.&lt;/p&gt;
+
+&lt;p&gt;&lt;img src=&quot;/assets/img/blog/20261209/439098fbd868192e18a7445137f193b3.png&quot; alt=&quot;&quot; /&gt;&lt;/p&gt;
+
+&lt;p&gt;The vulnerability is on the same path as the first vulnerability, so the exploit still worked. All we need to do is warm up a function that read/write the &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;TypedArray&lt;/code&gt;, which triggers the buggy optimization in DFG, then we can have the addrof and fakeobj primitives again.&lt;/p&gt;
+
+&lt;div class=&quot;language-javascript highlighter-rouge&quot;&gt;&lt;div class=&quot;highlight&quot;&gt;&lt;pre class=&quot;highlight&quot;&gt;&lt;code&gt;&lt;span class=&quot;kd&quot;&gt;function&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;warmUp&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;()&lt;/span&gt; &lt;span class=&quot;p&quot;&gt;{&lt;/span&gt;
+    &lt;span class=&quot;k&quot;&gt;for&lt;/span&gt; &lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;kd&quot;&gt;let&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;i&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;mi&quot;&gt;0&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;;&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;i&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;&amp;lt;&lt;/span&gt; &lt;span class=&quot;mi&quot;&gt;200&lt;/span&gt;&lt;span class=&quot;nx&quot;&gt;_000&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;;&lt;/span&gt; &lt;span class=&quot;nx&quot;&gt;i&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;++&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt;       
+    &lt;span class=&quot;p&quot;&gt;{&lt;/span&gt;
+      &lt;span class=&quot;c1&quot;&gt;// read/write the TypedArray&lt;/span&gt;
+    &lt;span class=&quot;p&quot;&gt;}&lt;/span&gt;
+&lt;span class=&quot;p&quot;&gt;}&lt;/span&gt;
+
+&lt;span class=&quot;c1&quot;&gt;// then make the memory grow here&lt;/span&gt;
+&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;/div&gt;
+
+&lt;h3 id=&quot;arbitrary-address-readwrite&quot;&gt;Arbitrary Address Read/Write&lt;/h3&gt;
+
+&lt;p&gt;Shout out to @Sil3nt_root for his brilliant &lt;a href=&quot;https://github.com/RRR3d/DarkSword&quot;&gt;Analysis of DarkSword&lt;/a&gt;. It’s not trivial to gain arbitrary address read/write even with addrof and a fakeobj primitive. We just reused the tricks of DarkSword here:&lt;/p&gt;
+
+&lt;ul&gt;
+  &lt;li&gt;Use JSString/StringImpl for arbitrary address reads (AAR).&lt;/li&gt;
+  &lt;li&gt;Use a JSArray named-property store through its Butterfly for arbitrary address writes (AAW).&lt;/li&gt;
+  &lt;li&gt;Unset &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;Heap::m_isSafeToCollect&lt;/code&gt; to prevent GC-related crashes.&lt;/li&gt;
+&lt;/ul&gt;
+
+&lt;h2 id=&quot;demo&quot;&gt;Demo&lt;/h2&gt;
+
+&lt;p&gt;To really control the program counter of Safari, we need PAC bypassing, but we don’t have much space in this article, we suggest you watch the &lt;a href=&quot;https://youtu.be/qNzEr_LwTM4?si=TIXfeec42OIKx_Am&amp;amp;t=1231&quot;&gt;video of the POC conference&lt;/a&gt; to learn the details of the PAC bypassing we used here, which was found by @h3xr4bb1t. He was inspired by CVE-2024-27834 from Manfred Paul (@_manfp), and LLMs at the time still couldn’t identify the PAC bypass, so watch the video to see how @h3xr4bb1t solved the puzzle.&lt;/p&gt;
+
+&lt;p&gt;Here is the exploit demo where we print the content of &lt;code class=&quot;language-plaintext highlighter-rouge&quot;&gt;/etc/passwd&lt;/code&gt;. (Still in a sandbox, it’s a requirement for the Pwn2Own event)&lt;/p&gt;
+
+&lt;iframe width=&quot;100%&quot; height=&quot;315&quot; src=&quot;https://www.youtube.com/embed/gv_MwaeoEds&quot; title=&quot;YouTube video player&quot; frameborder=&quot;0&quot; allow=&quot;accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share&quot; referrerpolicy=&quot;strict-origin-when-cross-origin&quot; allowfullscreen=&quot;&quot;&gt;&lt;/iframe&gt;
+</content>
+ </entry>
  
  <entry>
    <title>↖乂古法挖洞乂↘ ~~ 純邏輯 Microsoft Edge 零點擊沙箱逃逸鏈 ~~</title>

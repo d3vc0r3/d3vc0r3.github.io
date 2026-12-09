@@ -1,0 +1,1001 @@
+
+
+<!DOCTYPE html>
+<html class="no-js sub-menu">
+
+<head>
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+    <meta charset="utf-8" />
+    <link href="/images/favicon.png" rel="icon" size="32x32">
+    <!-- web fullscreen -->
+    <meta name="apple-mobile-web-app-capable" content="yes"><!-- ios -->
+    <meta name="mobile-web-app-capable" content="yes"><!-- android -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0,user-scalable=0" />
+    <meta name="format-detection" content="telephone=no">
+    <title>Pwn2Own Berlin 2026: 我們如何使用 Codex 駭進 Safari 瀏覽器 | DEVCORE 戴夫寇爾</title>
+    <link rel="stylesheet" href="/css/style.css" />
+    <script src="/js/modernizr-custom.js"></script>
+    <script src="/js/jquery-3.6.0.min.js"></script>
+    <script src="/js/site.js"></script>
+    <meta name="description" property="og:description" content="這篇記錄了我們為 Pwn2Own Berlin 準備、卻因名額限制只好放棄展示的 Safari Renderer 攻擊鏈。我們用有 guardrails 的 GPT 5.4 從 JSC WASM Memory 開始看，雖然一開始不小心撞到 1-day（CVE-2026-20664），但很快就在 DFG 階段找到變種 UAF 0-day。文中會帶大家看如何透過 ScopedArguments 逃出 Gigacage、兜出 addrof/fakeobj 與 AAR/AAW，再結合人工 PAC bypass 控制 Safari 的執行流程。" />
+    <meta name="keywords" content="Pwn2Own Berlin 2026, Safari, WebKit, JavaScriptCore, WebAssembly, UAF, Gigacage, ScopedArguments, DFG, addrof, fakeobj, CVE-2026-20664, PAC bypass, GPT 5.4, Codex, LLM" />
+    <meta property="og:site_name" content="DEVCORE 戴夫寇爾" />
+    <meta property="og:title" content="Pwn2Own Berlin 2026: 我們如何使用 Codex 駭進 Safari 瀏覽器 | DEVCORE 戴夫寇爾" />
+    <meta property="og:url" content="https://devco.re/blog/2026/12/09/pwn2own-berlin-2026-how-did-we-hack-webkit-with-and-without-codex/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://devco.re/assets/img/blog/20261209/cover.png" />
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:site" content="d3vc0r3">
+    <meta name="twitter:title" content="Pwn2Own Berlin 2026: 我們如何使用 Codex 駭進 Safari 瀏覽器 | DEVCORE 戴夫寇爾">
+    <meta name="twitter:description" content="這篇記錄了我們為 Pwn2Own Berlin 準備、卻因名額限制只好放棄展示的 Safari Renderer 攻擊鏈。我們用有 guardrails 的 GPT 5.4 從 JSC WASM Memory 開始看，雖然一開始不小心撞到 1-day（CVE-2026-20664），但很快就在 DFG 階段找到變種 UAF 0-day。文中會帶大家看如何透過 ScopedArguments 逃出 Gigacage、兜出 addrof/fakeobj 與 AAR/AAW，再結合人工 PAC bypass 控制 Safari 的執行流程。">
+    <meta name="twitter:creator" content="d3vc0r3">
+    <meta name="twitter:image" content="https://devco.re/assets/img/blog/20261209/cover.png">
+    <meta name="twitter:domain" content="devco.re">
+    <meta name="google-site-verification" content="lMNi_XT6UmeGqeYI_vLHu5PDRi_uNVfnA2NdDGS4-lM" />
+    <meta name="msvalidate.01" content="119FDBB7730BE45B162515BBB1FF6B33" />
+    <meta name="alexaVerifyID" content="j-Es9N9SD7ckfA2EokOz9SZzhok" />
+    <meta name='yandex-verification' content='4561963cf1d18fe3' />
+    <meta property="fb:admins" content="120968921404653" />
+
+    <link rel="canonical" href="https://devco.re/blog/2026/12/09/pwn2own-berlin-2026-how-did-we-hack-webkit-with-and-without-codex/"/>
+    <link rel="alternate" type="application/rss+xml" title="DEVCORE 戴夫寇爾" href="https://devco.re/rss">
+
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-GHXJ9PS005"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+
+      gtag('config', 'G-GHXJ9PS005');
+    </script>
+    <link rel="stylesheet" href="/fonts/inter.css" />
+    <link rel="stylesheet" href="/css/highlighter.css" />
+    <!-- <script src="https://cdn.jsdelivr.net/gh/google/code-prettify@master/loader/run_prettify.js"></script> -->
+</head>
+<body>
+    <!-- 導覽列 start -->
+    <header class="header">
+<div class="container">
+    <!-- logo start -->
+    <div class="logo">
+        <a href="/">
+            <img src="/images/logo.svg"/>
+        </a>
+    </div>
+    <!-- logo end -->
+    <!-- 主選單 start -->
+    <nav class="nav">
+        <ul class="menu">
+            <li class="dropdown">
+                <div class="menuLable">
+                    <span>服務<i class="icon arrow_down"></i></span>
+
+                    <div class="menuItem">
+                        <a href="/services/red-team/">
+                            <div class="item">
+
+                                <h2>
+                                    <i class="icon menu service-red-team"></i>
+                                    紅隊演練
+                                </h2>
+                                <p class="two-line">
+                                    在不影響企業營運前提下，無所不用其極，從各種進入點執行模擬入侵攻擊，達成企業指定的演練情境。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/services/opsr/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu service-opsr"></i>
+                                    主動式產品安全研究
+                                </h2>
+                                <p class="two-line">
+                                    以攻擊者視角，從硬體、韌體到軟體全面評估產品的高風險弱點，加強團隊安全程式碼概念及意識，讓產品能抵禦複雜的網路威脅。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/services/penetration-test/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu service-penetration-test"></i>
+                                    滲透測試
+                                </h2>
+                                <p class="two-line">
+                                    以駭客思維及手法嘗試入侵企業指定系統，找出潛在漏洞，驗證企業資料與設備是否可被竊取或破壞。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/services/security-consulting/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu service-security-consulting"></i>
+                                    資安顧問服務
+                                </h2>
+                                <p class="two-line">
+                                    以紅隊演練為基礎，提供攻擊者視角與可能入侵路徑，協助企業評估資安資源優先順序，並擬定長期防禦策略。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/services/security-training/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu service-security-training"></i>
+                                    資安教育訓練
+                                </h2>
+                                <p class="two-line">
+                                    從攻擊思維出發，協助企業有效預防資安事故並防禦；以及事件發生時，如何快速判定攻擊目的、手法、漏洞與及應變方式。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="https://training.devco.re/" target="_blank">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu offsec"></i>
+                                    OffSec 駭客技術課程 <i class="icon open-in-new"></i>
+                                </h2>
+                                <p class="two-line">
+                                    攜手全球網路安全培訓及認證商 OffSec，透過 Live Training 原廠講師實體授課及線上課程的結構化學習資源，讓資安人員的網路安全攻擊技術與時俱進。
+                                </p>
+                            </div>
+                        </a>
+                    </div>
+                </div>
+            </li>
+
+            <li class="dropdown">
+                <div class="menuLable">
+                    <span>研究<i class="icon arrow_down"></i></span>
+
+                    <div class="menuItem">
+                        <a href="/research/overview/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu search-circle"></i>
+                                    總覽概要
+                                </h2>
+                                <p class="two-line">
+                                    持續精研資安最新技術及漏洞研究趨勢，全方位檢測企業產品安全性、吸取經驗並轉化為紅隊演練工具與手法。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/research/awards/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu badge-check"></i>
+                                    競賽與獎項
+                                </h2>
+                                <p class="two-line">
+                                    國際級資訊安全競賽獎項肯定。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/research/bug-bounty/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu puzzle"></i>
+                                    企業漏洞回報
+                                </h2>
+                                <p class="two-line">
+                                    研究企業系統中的資安風險及各種可能的突破口，並通報企業修補。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/research/talks/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu globe"></i>
+                                    國際研討會
+                                </h2>
+                                <p class="two-line">
+                                    參與全球資安盛會，發表、交流漏洞的知識與資訊。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/research/cve/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu view-list"></i>
+                                    CVE 漏洞列表
+                                </h2>
+                                <p class="two-line">
+                                    挖掘並回報國際知名產品與服務的重大漏洞。
+                                </p>
+                            </div>
+                        </a>
+                    </div>
+                </div>
+
+
+            </li>
+
+            <li class="dropdown">
+                <div class="menuLable" href="#">
+                    <span>公司<i class="icon arrow_down"></i></span>
+
+                    <div class="menuItem">
+                        <a href="/company/about/">
+                        <div class="item">
+                            <h2>
+                                <i class="icon menu company"></i>
+                                公司簡介
+                            </h2>
+                            <p>
+                                DEVCORE 戴夫寇爾由世界級白帽駭客團隊創立，提供紅隊演練、滲透測試、資安顧問服務、資安教育訓練等服務。
+                            </p>
+                        </div>
+                        </a>
+                        <a href="/company/our-team/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu team"></i>
+                                    團隊成員
+                                </h2>
+                                <p class="two-line">
+                                    由熱衷挑戰、具備駭客思維的資安專家組成，專注於創新攻擊手法研究，並以「高道德、高自律、高嚴謹」為最高指導原則。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/company/history/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu milestone"></i>
+                                    成就與沿革
+                                </h2>
+                                <p class="two-line">
+                                    長期聚焦於攻擊研究，屢屢獲邀參與全球知名資安研討會，已揭露數百個重要產品漏洞、協助企業提升防禦能量。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/company/csr/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu heart"></i>
+                                    企業社會責任
+                                </h2>
+                                <p class="two-line">
+                                    提供多元實習管道和研習計畫，提升新世代人才資安能量，推廣資訊安全意識。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/company/jobs/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu briefcase"></i>
+                                    工作機會
+                                </h2>
+                                <p class="two-line">
+                                    加入 DEVCORE，共同改善資安產業結構，與我們一起打造更安全的世界。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="https://conf.devco.re/" target="_blank">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu conference"></i>
+                                    攻擊導向技術研討會 <i class="icon open-in-new"></i>
+                                </h2>
+                                <p class="two-line">
+                                    由 DEVCORE 舉辦的技術研討會，聚焦於技術並由駭客視角出發，帶您探索創新的攻擊技術與手法，從攻擊思考防禦的策略。
+                                </p>
+                            </div>
+                        </a>
+                    </div>
+                </div>
+            </li>
+            <li class="dropdown">
+                <div class="menuLable">
+                    <span>新聞<i class="icon arrow_down"></i></span>
+                    <div class="menuItem">
+                        <a href="/blog/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu newspaper"></i>
+                                    BLOG
+                                </h2>
+                                <p>
+                                    DEVCORE 最新消息。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/media-kit/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu download"></i>
+                                    媒體素材下載
+                                </h2>
+                                <p>
+                                    使用 DEVCORE 商標須遵循的使用規範。
+                                </p>
+                            </div>
+                        </a>
+                    </div>
+                </div>
+            </li>
+            <li>
+                <a class="menuLable" href="/search/">搜尋</a>
+            </li>
+            <li>
+                <a class="menuLable" href="/contact/">聯絡我們</a>
+            </li>
+        </ul>
+    </nav>
+    <!-- 主選單 end -->
+</div>
+
+
+<!-- 手機板選單  start-->
+<nav class="nav-m" id="menu-m">
+    <ul class="menu">
+        <li>
+            <div class="menuLable">
+                <span>服務</span>
+                <div class="menuItem">
+                    <a href="/services/red-team/" class="fullwidth">
+                        <div class="item">
+                            <h2>
+                                <i class="icon service-red-team"></i>
+                                紅隊演練
+                            </h2>
+                        </div>
+                    </a>
+                    <a href="/services/opsr/" class="fullwidth">
+                        <div class="item">
+                            <h2>
+                                <i class="icon service-opsr"></i>
+                                主動式產品安全研究
+                            </h2>
+                        </div>
+                    </a>
+                    <a href="/services/penetration-test/" class="fullwidth">
+                        <div class="item">
+                            <h2>
+                                <i class="icon service-penetration-test"></i>
+                                滲透測試
+                            </h2>
+                        </div>
+                    </a>
+                    <a href="/services/security-consulting/" class="fullwidth">
+                        <div class="item">
+                            <h2>
+                                <i class="icon service-security-consulting"></i>
+                                顧問服務
+                            </h2>
+                        </div>
+                    </a>
+                    <a href="/services/security-training/" class="fullwidth">
+                        <div class="item">
+                            <h2>
+                                <i class="icon service-security-training"></i>
+                                教育訓練
+                            </h2>
+                        </div>
+                    </a>
+                    <a href="https://training.devco.re/" class="fullwidth" target="_blank">
+                        <div class="item">
+                            <h2>
+                                <i class="icon offsec"></i>
+                                OffSec 駭客技術課程
+                                <i class="icon open-in-new" style="margin-left: auto;"></i>
+                            </h2>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </li>
+        <li>
+            <div class="menuLable">
+                <span>資安研究</span>
+                <div class="menuItem">
+                    <a href="/research/overview/" class="fullwidth">
+                        <div class="item">
+                            <h2>總覽概要</h2>
+                        </div>
+                    </a>
+                    <a href="/research/awards/">
+                        <div class="item">
+                            <h2>競賽與獎項</h2>
+                        </div>
+                    </a>
+                    <a href="/research/bug-bounty/">
+                        <div class="item">
+                            <h2>Bug Bounty</h2>
+                        </div>
+                    </a>
+                    <a href="/research/talks/">
+                        <div class="item">
+                            <h2>國際研討會</h2>
+                        </div>
+                    </a>
+                    <a href="/research/cve/">
+                        <div class="item">
+                            <h2>CVE 漏洞列表</h2>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </li>
+
+        <li>
+            <div class="menuLable">
+                <span>公司</span>
+                <div class="menuItem">
+                    <a href="/company/about/" class="fullwidth">
+                        <div class="item">
+                            <h2>公司簡介</h2>
+                        </div>
+                    </a>
+                    <a href="/company/our-team/">
+                        <div class="item">
+                            <h2>團隊成員</h2>
+                        </div>
+                    </a>
+                    <a href="/company/history/">
+                        <div class="item">
+                            <h2>成就與沿革</h2>
+                        </div>
+                    </a>
+                    <a href="/company/csr/">
+                        <div class="item">
+                            <h2>企業社會責任</h2>
+                        </div>
+                    </a>
+                    <a href="/company/jobs/">
+                        <div class="item">
+                            <h2>工作機會</h2>
+                        </div>
+                    </a>
+                    <a href="https://conf.devco.re/" class="fullwidth" target="_blank">
+                        <div class="item">
+                            <h2>
+                                DEVCORE CONFERENCE
+                                <i class="icon open-in-new" style="margin-left: auto;"></i>
+                            </h2>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </li>
+        <li>
+            <div class="menuLable">
+                <span>新聞</span>
+                <div class="menuItem">
+                    <!-- <a href="/blog/">
+                    <div class="item">
+                        <h2>所有文章</h2>
+                    </div>
+                    </a> -->
+                    <!-- <a href="">
+                        <div class="item">
+                            <h2>案例剖析</h2>
+                        </div>
+                    </a> -->
+                    <!-- <a href="">
+                        <div class="item">
+                            <h2>科普文章</h2>
+                        </div>
+                    </a>
+                    <a href="">
+                        <div class="item">
+                            <h2>技術專欄</h2>
+                        </div>
+                    </a>
+                    <a href="">
+                        <div class="item">
+                            <h2>資安新聞</h2>
+                        </div>
+                    </a> -->
+                    <a href="/blog/">
+                        <div class="item">
+                            <h2>BLOG</h2>
+                        </div>
+                    </a>
+                    <a href="/media-kit/">
+                        <div class="item">
+                            <h2>媒體素材下載</h2>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </li>
+        <li>
+            <div class="menuLable">
+                <div class="menuItem">
+                    <a href="/search/" class="fullwidth">
+                        <div class="item">
+                            <h2 class="center">
+                                <i class="icon search"></i>
+                                搜尋
+                            </h2>
+                        </div>
+                    </a>
+                    <a href="/contact/" class="fullwidth">
+                        <div class="item">
+                            <h2 class="center">
+                                <i class="icon chat-alt"></i>
+                                聯絡我們
+                            </h2>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </li>
+        <li>
+            <div class="menuLable">
+                <span><i class="icon translate"></i>Language</span>
+                <div class="menuItem">
+                    <a href="/">
+                    <div class="item">
+                        <h2>中文</h2>
+                    </div>
+                    </a>
+                    <a href="/en">
+                        <div class="item">
+                            <h2>English</h2>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </li>
+    </ul>
+</nav>
+<!-- 手機板選單  end-->
+    </header>
+    <!-- 導覽列 end -->
+
+    <!-- tab 選單 start -->
+    <div class="sub-nav">
+        <div class="container">
+            <h1>BLOG</h1>
+            <ul class="tab">
+                <li>
+                    <a href="/blog/">所有文章</a>
+                </li>
+                <li>
+                    <a href="/blog/category/最新消息/">最新消息</a>
+                </li>
+                <li>
+                    <a href="/blog/category/技術專欄/">技術專欄</a>
+                </li>
+                <li>
+                    <a href="/blog/category/科普文章/">科普文章</a>
+                </li>
+                <li>
+                    <a href="/blog/category/資安新聞/">資安新聞</a>
+                </li>
+                <li>
+                    <a href="/blog/category/學生相關計劃/">學生相關計劃</a>
+                </li>
+                <li>
+                    <a href="/media-kit/">媒體素材下載</a>
+                </li>
+            </ul>
+        </div>
+    </div>
+    <!-- tab 選單 end -->
+    
+    <div class="main">
+        <!-- 文章外層layer -->
+        <section class="narrow">
+            <!-- 文章 start -->
+            <article class="article_body">
+                <div class="content">
+                    <a class="category" href="/blog/category/技術專欄">技術專欄</a>
+                    <span class="tag">
+
+                      <a href="/blog/tag/Pwn2Own/">#Pwn2Own</a> <a href="/blog/tag/Safari/">#Safari</a> <a href="/blog/tag/WebKit/">#WebKit</a> <a href="/blog/tag/RCE/">#RCE</a> <a href="/blog/tag/Vulnerability/">#Vulnerability</a> <a href="/blog/tag/AI/">#AI</a> 
+                    </span>
+                    <h1>
+                        Pwn2Own Berlin 2026: 我們如何使用 Codex 駭進 Safari 瀏覽器
+                    </h1>
+                    
+                    
+                    <div class="author_detail">
+                        <span class="avatar">
+                            <a href="/blog/author/terrynini">
+                                <div class="circle">
+                                    <i class="user" style="background-image: url('/assets/img/avatar/orig/nini.png');" ></i>
+                                </div>
+                            </a>
+                        </span>
+                        <span class="author"><a href="/blog/author/terrynini">Terrynini</a></span>
+                        <span class="date">2026-12-09</span>
+                    </div>
+                    
+                    
+                    <div class="article_img">
+                        <img src="https://devco.re/assets/img/blog/20261209/cover.png"/>
+                    </div>
+                    
+
+                    <hr>
+
+                    <!-- 文章內容 -->
+                    <div class="article_content">
+<p><a href="/blog/2026/12/09/pwn2own-berlin-2026-how-did-we-hack-webkit-with-and-without-codex-en/">English Version</a>, <a href="/blog/2026/12/09/pwn2own-berlin-2026-how-did-we-hack-webkit-with-and-without-codex/">中文版本</a></p>
+
+<style>
+    .language-plaintext {
+        background-color: rgba(0, 0, 0, 0.04);
+        padding: 0.2em;
+        font-size: 85%;
+    }
+
+    .highlight {
+        border-left: 2px solid #44D62C !important;
+    }
+</style>
+
+<h2 id="前言">前言</h2>
+
+<p>從今年初開始，LLM 在挖掘漏洞與撰寫 exploit 方面的能力有了顯而易見的提升，大幅降低以往 Hacking 所需的時間成本與經驗門檻。從今年 Pwn2Own Berlin 的報名狀況便可看出，因為 Pwn2Own Berlin 在其十九年的歷史中，竟然首次額滿了！？</p>
+
+<p>今年有這麼多隊伍找到漏洞，背後有很多因素，但我個人認為主要是三個原因：</p>
+
+<ol>
+  <li>有些目標確實很簡單：只要給 LLM 簡單的一句話，就可以直接找到漏洞，不過在這種情況下，很容易跟其他隊伍找到相同的漏洞。</li>
+  <li>LLM 可以彌補經驗的落差：有些目標的程式量體非常大，由功能各異的元件組成，且架構也較為複雜，通常需要較多的先備知識與經驗才知道要從哪裡著手。但是 LLM 在這方面可以幫上忙，因為它們瀏覽程式的速度飛快。</li>
+  <li>很多教科書等級的弱點還大量存在於軟體中，單純是因為還沒有人仔細看過：這些弱點並沒有這麼複雜，它們能夠僥倖地存活到今天，只是因為軟體的複雜度太高，所以還沒有人去仔細審視過這些地方。</li>
+</ol>
+
+<p>到這裡就產生了一個疑問：報名人數超過比賽負荷，那麼主辦方 ZDI 是怎麼決定誰能參賽呢？先到先贏？今年 ZDI 在報名階段就透過一連串的問題釐清了所有參賽者的攻擊情境，以及 exploit 最終能達到的效果，並以此來決定誰可以參賽。因為名額有限，ZDI 肯定希望所有上台的隊伍都能夠成功展示最嚴重的漏洞，讓整個比賽熱鬧起來。</p>
+
+<p>所以，雖然我們最終報名了 15 個目標：</p>
+
+<ul>
+  <li>Web Browser - Microsoft Edge (Chromium) w/ Sandbox Escape</li>
+  <li>Web Browser - Apple Safari w/ Renderer Only</li>
+  <li>Server - Microsoft Exchange</li>
+  <li>Server - Microsoft SharePoint</li>
+  <li>Local Escalation of Privilege - Red Hat Enterprise Linux for Workstations</li>
+  <li>Local Escalation of Privilege - Microsoft Windows 11</li>
+  <li>Local Escalation of Privilege - Apple macOS</li>
+  <li>AI Database - Oracle Autonomous AI Database</li>
+  <li>Coding Agent - Anthropic Claude Code</li>
+  <li>Coding Agent - OpenAI Codex</li>
+  <li>Coding Agent - Cursor</li>
+  <li>Local Inference - Ollama</li>
+  <li>Local Inference - LiteLLM</li>
+  <li>Local Inference - LM Studio</li>
+  <li>NVIDIA - Megatron Bridge</li>
+</ul>
+
+<p>但因為額滿，且也必須讓大家有平等的機會，所以最終我們只獲得了 4 個 token，只能展示該 token 對應的攻擊：</p>
+
+<ul>
+  <li>一個 Browser token
+    <ul>
+      <li>能選擇攻擊 Edge 或 Safari</li>
+    </ul>
+  </li>
+  <li>一個 OS token
+    <ul>
+      <li>能選擇攻擊 RHEL 或 Windows</li>
+    </ul>
+  </li>
+  <li>一個 Exchange token</li>
+  <li>一個 SharePoint token</li>
+</ul>
+
+<p>Browser 中的 Edge exploit 是 Orange Tsai 的 full-chain exploit，如果成功展示能獲得 17.5 分，相較於 Safari 的 7.5 分，相信該怎麼選已經很明顯了，所以我們今年沒有機會在比賽現場展示這一套 Safari 的攻擊。</p>
+
+<p>在這裡必須補充說明，這套攻擊所需漏洞的發現，以及 exploit 的撰寫，都是透過「有」guardrails 的 GPT 5.4 完成的，就像所有人一樣，我們也沒有那些超級聽話的模型可以使用（除了 PAC bypassing 是純人工發現的）。而且就像那句所有人都聽過的金句：</p>
+
+<blockquote>
+  <p>「過早優化是所有邪惡的根源」</p>
+
+  <p>— Donald Knuth</p>
+</blockquote>
+
+<p>沒錯，所以我們也只是把一條很簡單的 prompt 甩到 LLM 臉上，叫它找漏洞，大概就是 <code class="language-plaintext highlighter-rouge">There are critical vulns … Go!</code>。然後我們就找到第一個可以 exploit 的漏洞了！</p>
+
+<h2 id="the-first-vulnerability-wasm-memory-uaf">The First Vulnerability: WASM Memory UAF</h2>
+
+<p>在 JavaScript 中使用以下程式碼幫 WASM 申請記憶體時：</p>
+
+<div class="language-javascript highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="c1">// 1. Allocate 1 page (64 KiB) initially, max 2 pages (128 KiB)</span>
+<span class="kd">const</span> <span class="nx">memory</span> <span class="o">=</span> <span class="k">new</span> <span class="nx">WebAssembly</span><span class="p">.</span><span class="nx">Memory</span><span class="p">({</span> <span class="na">initial</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="na">maximum</span><span class="p">:</span> <span class="mi">2</span> <span class="p">});</span>
+
+<span class="c1">// 2. Create a TypedArray view over the underlying ArrayBuffer</span>
+<span class="kd">const</span> <span class="nx">uint32View</span> <span class="o">=</span> <span class="k">new</span> <span class="nb">Uint32Array</span><span class="p">(</span><span class="nx">memory</span><span class="p">.</span><span class="nx">buffer</span><span class="p">);</span>
+<span class="kd">const</span> <span class="nx">uint8View</span> <span class="o">=</span> <span class="k">new</span> <span class="nb">Uint8Array</span><span class="p">(</span><span class="nx">memory</span><span class="p">.</span><span class="nx">buffer</span><span class="p">);</span>
+
+<span class="c1">// 3. Write data using the 32-bit view</span>
+<span class="nx">uint32View</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="mh">0x12345678</span><span class="p">;</span>
+<span class="nx">uint32View</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="mi">42</span><span class="p">;</span>
+</code></pre></div></div>
+
+<p>在 JSC 中，<code class="language-plaintext highlighter-rouge">memory</code> 的對應物件是 <code class="language-plaintext highlighter-rouge">JSWebAssemblyMemory</code>，而 backing store 是由 <code class="language-plaintext highlighter-rouge">BufferMemoryHandle</code> 管理。同時，<code class="language-plaintext highlighter-rouge">JSWebAssemblyMemory</code> 中還有一個 <code class="language-plaintext highlighter-rouge">ArrayBuffer</code> 類型的成員，被用來支援 memory view，在上面的例子中就是 <code class="language-plaintext highlighter-rouge">TypedArray</code> view。彼此的關係如下圖：</p>
+
+<p><img src="/assets/img/blog/20261209/7e24824b74c4d00bf727e8f0d50aefd9.png" alt="" /></p>
+
+<p>本次漏洞的關鍵點就是 <code class="language-plaintext highlighter-rouge">ArrayBufferContents</code> 中的 <code class="language-plaintext highlighter-rouge">m_data</code>。</p>
+
+<p>漏洞發生在 JSC 嘗試增加 <code class="language-plaintext highlighter-rouge">memory</code> 的大小時。總共有兩種方式來增加這段記憶體：signaling grow 和 bounds-checking grow。</p>
+
+<p>在 signaling grow 的情境下，只需要更新記憶體的 size，因為在執行 <code class="language-plaintext highlighter-rouge">new WebAssembly.Memory({ initial: 1, maximum: 2 });</code> 這段程式碼的時候，雖然初始時只指定了一個 page 的大小，但實際上卻已經分配好了兩個 page 的記憶體，所以整個記憶體不需要搬移，只要把 size 改大來啟用更多記憶體就好了。</p>
+
+<p>另外一個情境是 bounds-checking grow，也就是漏洞發生的地方。在 bounds-checking grow 時，JSC 會分配一個新的 <code class="language-plaintext highlighter-rouge">BufferMemoryHandle</code>，該 Handle 指向的 buffer 當然也不同。但 JSC 在這裡卻只更新了 <code class="language-plaintext highlighter-rouge">ArrayBufferContents</code> 中的 <code class="language-plaintext highlighter-rouge">m_memoryHandle</code> 與 <code class="language-plaintext highlighter-rouge">m_jsizeInBytes</code>，從來沒有更新 <code class="language-plaintext highlighter-rouge">m_data</code>，導致 UAF 弱點的發生。</p>
+
+<p><img src="/assets/img/blog/20261209/3d286153392b269b7e4347c67b30ac6c.png" alt="" /></p>
+
+<p>要利用這個 UAF，我們只需要在 JavaScript 中宣告一個 <code class="language-plaintext highlighter-rouge">TypedArray</code> view 即可，之後所有對於這個 <code class="language-plaintext highlighter-rouge">TypedArray</code> 的讀寫操作，實際上都是在操作那個已經被釋放的記憶體。而且，因為在 bounds-checking grow 的過程中，記憶體的 size 也被更新了，所以我們實際上除了 freed memory 之外，還能控制位於 freed memory 後方的幾頁記憶體。</p>
+
+<p>上述所提到的「頁」都是指 WASM page，一個 WASM page 的大小是 64 KiB，且因為這個漏洞極度穩定，我們可以重複觸發這個漏洞。因此實際上我們可以控制的記憶體範圍是「觸發漏洞的次數 × 64 KiB」，非常強悍。</p>
+
+<h3 id="escaping-from-gigacage-using-scopedarguments">Escaping from Gigacage using <code class="language-plaintext highlighter-rouge">ScopedArguments</code></h3>
+
+<p>下一步，是逃離 primitive gigacage。前面我們提到的 pointer 實際上都不是 pointer，那些變數記錄的其實只是 offset，這是一個保護機制，讓我們無法存取 Gigacage 之外的記憶體。而 Gigacage 中的物件大部分都不太有趣，因為它們只是一些 data 而不是 JS 引擎會使用到的 metadata，所以我們無法透過這些物件來升級 exploit 的能力，例如獲得 addrof 或 fakeobj primitive 等更進一步的能力。</p>
+
+<p>但是偶爾還是有漏網之魚，在 Gigacage 中有一個特別的物件叫做 <code class="language-plaintext highlighter-rouge">ScopedArguments</code>，它是 JSC 對 <a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Functions/arguments">the arguments object</a> 的實作，以下是 the arguments object 的範例：</p>
+
+<div class="language-javascript highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="kd">function</span> <span class="nx">demo</span><span class="p">(</span><span class="nx">x</span><span class="p">)</span> <span class="p">{</span>
+    <span class="kd">function</span> <span class="nx">getX</span><span class="p">()</span> <span class="p">{</span> <span class="k">return</span> <span class="nx">x</span><span class="p">;</span> <span class="p">}</span>
+    <span class="c1">// In non-strict mode, mutating the 'arguments' object also updates </span>
+    <span class="c1">// the corresponding named parameter ('x' becomes 7)</span>
+    <span class="nx">arguments</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="mi">7</span><span class="p">;</span>
+
+    <span class="c1">// Returns the updated value of 'x'</span>
+    <span class="k">return</span> <span class="nx">getX</span><span class="p">();</span>
+<span class="p">}</span>
+
+<span class="c1">// Passes 1 as the initial value of 'x', which gets overwritten to 7</span>
+<span class="nx">demo</span><span class="p">(</span><span class="mi">1</span><span class="p">);</span> <span class="c1">// 7</span>
+</code></pre></div></div>
+
+<p>在 JSC 中，當 JavaScript 存取 arguments object 中的物件時，JSC 會先去 <code class="language-plaintext highlighter-rouge">ScopedArgumentsTable</code> 查表，找到對應的 <code class="language-plaintext highlighter-rouge">ScopeOffset</code> 中儲存的 slot number，也就是下圖中的 k。接著 JSC 會去存取 <code class="language-plaintext highlighter-rouge">JSLexicalEnvironment</code> 中的第 k 個變數，以此來達成 the arguments object 的效果。這其中能幫助我們逃離 Gigacage 的關鍵就在於，雖然 <code class="language-plaintext highlighter-rouge">ScopeOffset</code> 位於 Primitive Gigacage 之中，但是 <code class="language-plaintext highlighter-rouge">JSLexicalEnvironment</code> 卻位於 <code class="language-plaintext highlighter-rouge">Heap::cellSpace</code>。</p>
+
+<p><img src="/assets/img/blog/20261209/4cb6d2454096a13dcab3b85d19718fa8.png" alt="" /></p>
+
+<p>所以，如果我們可以用剛剛發現的 UAF 漏洞來覆寫 <code class="language-plaintext highlighter-rouge">ScopeOffset</code> 中的 slot number，使這個數字比 <code class="language-plaintext highlighter-rouge">JSLexicalEnvironment</code> 中 <code class="language-plaintext highlighter-rouge">variables</code> 的大小還大，那我們就可以覆蓋位於 <code class="language-plaintext highlighter-rouge">Heap::cellSpace</code> 中其他具有 metadata 的物件，獲得更強大的操作能力。</p>
+
+<h3 id="the-addrof-and-fakeobj-primitives">The addrof and fakeobj primitives</h3>
+
+<p>在可以對 <code class="language-plaintext highlighter-rouge">Heap::cellSpace</code> 進行操作後，我們透過 <code class="language-plaintext highlighter-rouge">JSWebAssemblyArray</code> 來構造 addrof 與 fakeobj primitive，因為 <code class="language-plaintext highlighter-rouge">JSWebAssemblyArray</code> 的 data 與 metadata 在記憶體上是線性的，我們不需要去處理一些複雜的 butterfly 或其他結構，是一個很適合用來 exploit 的物件。</p>
+
+<p><img src="/assets/img/blog/20261209/c7adc1bb1bf77ac7dcfbc8dbc5dc87b7.png" alt="" /></p>
+
+<p>構造 addrof primitive 的方式如下：</p>
+
+<ol>
+  <li>覆寫 <code class="language-plaintext highlighter-rouge">ScopeOffset</code> 中的 slot number，使得存取 arguments 中的物件時，會越界存取到 <code class="language-plaintext highlighter-rouge">JSWebAssemblyArray</code> 中的元素，例如我們能使存取 <code class="language-plaintext highlighter-rouge">arguments[0]</code> 的操作作用在 <code class="language-plaintext highlighter-rouge">JSWebAssemblyArray</code> 的第零個元素。</li>
+  <li>將想要洩漏記憶體位置的物件指定給 arguments，例如 <code class="language-plaintext highlighter-rouge">arguments[0] = String("NiNi");</code>。</li>
+  <li><code class="language-plaintext highlighter-rouge">String("NiNi");</code> 的記憶體位置會被存到 <code class="language-plaintext highlighter-rouge">JSWebAssemblyArray</code> 中。</li>
+  <li>將 <code class="language-plaintext highlighter-rouge">JSWebAssemblyArray</code> 中的第零個以及第一個元素的值組合起來，就是 <code class="language-plaintext highlighter-rouge">String("NiNi")</code> 的記憶體位置。</li>
+</ol>
+
+<p>而如果把上述的 2～4 步反轉過來，我們就可以得到 fakeobj primitive：把想要偽造的物件放入 <code class="language-plaintext highlighter-rouge">JSWebAssemblyArray</code> 中，然後透過 arguments object 取出即可：<code class="language-plaintext highlighter-rouge">fakeobj = arguments[i];</code>。</p>
+
+<h3 id="here-we-go-again">Here we go again</h3>
+
+<p>一如往常，在 Pwn2Own 正式比賽前總是有很多變數，當我們在最新版本的 Safari 上執行我們的 payload 時，它失敗了。</p>
+
+<p>此時我才驚覺，我不小心 clone 到了 WebKit GitHub repository 的 main branch 🤡。WebKit 的 main branch 實際上不是 Safari 最新版所使用的程式碼，而且 Safari 的 patch 也不會馬上被合併到 main branch 中。</p>
+
+<p>所以沒錯，我們找到的是幾個月前被修掉的 <a href="https://support.apple.com/en-hk/126792#:~:text=CVE%2D2026%2D20664">CVE-2026-20664</a>，是個 1-day。</p>
+
+<p>順帶一提，我們發現這個漏洞被上錯標籤了，它被標示為 out-of-bounds write。而過了一段時間後，Imperva 的 Ron Masas 發了一篇<a href="https://www.imperva.com/blog/hacking-safari-with-gpt-5-4/">部落格文章</a>，說他也發現了這個漏洞，但是他們沒有寫出完整的 exploit，只有用來破壞 cross-origin 而已。</p>
+
+<h2 id="the-second-vulnerability-wasm-memory-uaf-again">The Second Vulnerability: WASM Memory UAF again</h2>
+
+<p>但我們馬上就找到第二個漏洞了。它是第一個漏洞的變種，雖然前面的漏洞被修掉了，但是在 DFG 中還存在一個類似的漏洞。DFG 是 JSC 中一個用來 optimize 的階段，當一個 function 被執行很多次時，JSC 會想要對這個 function 進行 optimization 來提升程式整體的效率，而 DFG 就是 WebKit 使用 data flow graph IR 來 optimize hot code 的階段。</p>
+
+<p>如我們更早前提到的，<code class="language-plaintext highlighter-rouge">ArrayBuffer</code> 是為了支援如 <code class="language-plaintext highlighter-rouge">TypedArray</code> 這樣的 memory view 而存在的。在 <code class="language-plaintext highlighter-rouge">TypedArray</code> 初始化時，JSC 會將 <code class="language-plaintext highlighter-rouge">ArrayBuffer</code> 中的 <code class="language-plaintext highlighter-rouge">m_data</code> 複製到 <code class="language-plaintext highlighter-rouge">TypedArray</code> 中的 <code class="language-plaintext highlighter-rouge">m_vector</code>，因此它們會指向 Gigacage 中的相同位置。</p>
+
+<p>漏洞發生在一個 function 被執行很多次後，JSC 嘗試用 DFG 做 optimization 時。<code class="language-plaintext highlighter-rouge">TypedArray</code> 中的 <code class="language-plaintext highlighter-rouge">m_vector</code> 被錯誤地標記成不會變動的指標 <code class="language-plaintext highlighter-rouge">ConstantStoragePointer</code>，所以 DFG 誤以為 <code class="language-plaintext highlighter-rouge">m_vector</code> 永遠指向相同的記憶體位置。</p>
+
+<p>因此，當我們在 DFG optimization 之後觸發 bounds-checking grow 時，雖然此時的 buffer 已經被搬移到新的記憶體位置上，<code class="language-plaintext highlighter-rouge">m_vector</code> 還是指向舊位置，導致 UAF 的發生。</p>
+
+<p><img src="/assets/img/blog/20261209/439098fbd868192e18a7445137f193b3.png" alt="" /></p>
+
+<p>漏洞發生在跟第一個漏洞相同的路徑上，所以我們的 exploit 還是有用，我們只需要增加一個一直讀寫 <code class="language-plaintext highlighter-rouge">TypedArray</code> 的 function，用來觸發 DFG 中有問題的 optimization 就可以再次獲得 addrof 與 fakeobj 了！</p>
+
+<div class="language-javascript highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="kd">function</span> <span class="nx">warmUp</span><span class="p">()</span> <span class="p">{</span>
+    <span class="k">for</span> <span class="p">(</span><span class="kd">let</span> <span class="nx">i</span> <span class="o">=</span> <span class="mi">0</span><span class="p">;</span> <span class="nx">i</span> <span class="o">&lt;</span> <span class="mi">200</span><span class="nx">_000</span><span class="p">;</span> <span class="nx">i</span><span class="o">++</span><span class="p">)</span>       
+    <span class="p">{</span>
+      <span class="c1">// read/write the TypedArray</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+
+<span class="c1">// then make the memory grow here</span>
+</code></pre></div></div>
+
+<h3 id="arbitrary-address-readwrite">Arbitrary Address Read/Write</h3>
+
+<p>Shout out to @Sil3nt_root 精彩的 <a href="https://github.com/RRR3d/DarkSword">Analysis of DarkSword</a>。即使在獲得 addrof 與 fakeobj 之後，要升級成 arbitrary address read/write 也不是一件簡單的事情，我們這裡直接使用了 DarkSword 中的技巧：</p>
+
+<ul>
+  <li>Use JSString/StringImpl for arbitrary address reads (AAR).</li>
+  <li>Use a JSArray named-property store through its Butterfly for arbitrary address writes (AAW).</li>
+  <li>Unset <code class="language-plaintext highlighter-rouge">Heap::m_isSafeToCollect</code> to prevent GC-related crashes.</li>
+</ul>
+
+<h2 id="demo">Demo</h2>
+
+<p>為了控制 Safari 的執行流程，其實我們還需要一個 PAC bypassing 的漏洞，但是這篇文章已經夠長了，推薦直接觀看我們今年在 <a href="https://youtu.be/qNzEr_LwTM4?si=TIXfeec42OIKx_Am&amp;t=1231">POC 研討會的演講錄影</a>，來獲得更多我們此處使用的 PAC bypassing 漏洞的資訊。PAC bypassing 的漏洞是由 @h3xr4bb1t 發現的。他受到 Manfred Paul (@_manfp) 的 CVE-2024-27834 所啟發。當時 LLMs 還無法找出我們使用的 PAC bypassing 手法，非常推薦看看 @h3xr4bb1t 究竟是如何解開這道謎題的。</p>
+
+<p>這是我們的 demo 影片，最終控制了 Safari 的執行流程，並且印出 <code class="language-plaintext highlighter-rouge">/etc/passwd</code> 的內容（還是在 sandbox 中，不過印出該檔案內容是 Pwn2Own 官方要求的條件）。</p>
+
+<iframe width="100%" height="315" src="https://www.youtube.com/embed/gv_MwaeoEds" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen=""></iframe>
+
+                    </div>
+                    <!-- 文章內容 -->
+                </div>
+            </article>
+            <!-- 文章 end -->
+        </section>
+        
+         <!-- 作者 -->
+        <section>
+            <div class="container article_footer">
+                <div class="author_info">
+                    <a href="/blog/author/terrynini">
+                        <div class="circle" style="background-image: url(/assets/img/avatar/orig/nini.png);"></div>
+                    </a>
+                    <div>
+                        <a class="author" href="/blog/author/terrynini">
+                            <h3>Terrynini</h3>
+                        </a>
+                        <span>Security Researcher</span>
+                        <p>
+                            I’m NiNi, hunting the demons that lurk in your binary every day. <br>๛ฅ(=ˇωˇ=)ฅ
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+        
+
+        <!-- 相關文章 -->
+        <section class="recommand articles-list">
+            <div class="container">
+              
+                <!-- 相關文章 Item -->
+                <article class="article">
+                    <div class="content">
+                        <a class="category" href="/blog/category/技術專欄">技術專欄</a>
+                        <span class="tag">
+    
+                          <a href="/blog/tag/Pwn2Own/">#Pwn2Own</a> <a href="/blog/tag/Safari/">#Safari</a> <a href="/blog/tag/WebKit/">#WebKit</a> <a href="/blog/tag/RCE/">#RCE</a> <a href="/blog/tag/Vulnerability/">#Vulnerability</a> <a href="/blog/tag/AI/">#AI</a> 
+                        </span>
+                        <h2>
+                            <a href="/blog/2026/12/09/pwn2own-berlin-2026-how-did-we-hack-webkit-with-and-without-codex/">Pwn2Own Berlin 2026: 我們如何使用 Codex 駭進 Safari 瀏覽器</a> 
+                        </h2>
+                    
+                    
+                        <a class="author" href="/blog/author/terrynini">
+                            <h3>Terrynini</h3>
+                        </a>
+                    
+                        <span class="date">2026-12-09</span>
+                        <p class="line-litmit-3">這篇記錄了我們為 Pwn2Own Berlin 準備、卻因名額限制只好放棄展示的 Safari Renderer 攻擊鏈。我們用有 guardrails 的 GPT 5.4 從 JSC WASM Memory 開始看，雖然一開始不小心撞到 1-day（CVE-2026-20664），但很快就在 DFG 階段找到變種 UAF 0-day。文中會帶大家看如何透過 ScopedArguments 逃出 Gigacage、兜出 addrof/fakeobj 與 AAR/AAW，再結合人工 PAC bypass 控制 Safari 的執行流程。
+                        </p>
+                    </div>
+                </article>
+              
+                <!-- 相關文章 Item -->
+                <article class="article">
+                    <div class="content">
+                        <a class="category" href="/blog/category/技術專欄">技術專欄</a>
+                        <span class="tag">
+    
+                          <a href="/blog/tag/Pwn2Own/">#Pwn2Own</a> <a href="/blog/tag/Microsoft Edge/">#Microsoft Edge</a> <a href="/blog/tag/UXSS/">#UXSS</a> <a href="/blog/tag/RCE/">#RCE</a> <a href="/blog/tag/Vulnerability/">#Vulnerability</a> <a href="/blog/tag/Windows/">#Windows</a> 
+                        </span>
+                        <h2>
+                            <a href="/blog/2026/10/28/the-last-proof-of-human-craft-forging-a-microsoft-edge-full-chain-with-logic-bugs-only/">↖乂古法挖洞乂↘ ~~ 純邏輯 Microsoft Edge 零點擊沙箱逃逸鏈 ~~</a> 
+                        </h2>
+                    
+                    
+                        <span class="date">2026-10-28</span>
+                        <p class="line-litmit-3">Orange 為 Pwn2Own Berlin 2026 完全手工打造的 Microsoft Edge Full Chain：只用邏輯漏洞，不靠記憶體破壞、也不靠 AI，從 0-click UXSS 一路打到跳出沙箱執行任意程式碼，並獲得 Pwnie Awards Epic Achievement。本文為中文簡介，全文請見英文版。
+                        </p>
+                    </div>
+                </article>
+              
+                <!-- 相關文章 Item -->
+                <article class="article">
+                    <div class="content">
+                        <a class="category" href="/blog/category/技術專欄">技術專欄</a>
+                        <span class="tag">
+    
+                          <a href="/blog/tag/PHP/">#PHP</a> <a href="/blog/tag/RCE/">#RCE</a> <a href="/blog/tag/LFI/">#LFI</a> <a href="/blog/tag/Red Team/">#Red Team</a> <a href="/blog/tag/Research/">#Research</a> 
+                        </span>
+                        <h2>
+                            <a href="/blog/2026/10/08/vendor-as-attack-surface-2026-hitcon-wargame/">當 vendor/ 成為攻擊面：2026 HITCON x DEVCORE Wargame 回顧</a> 
+                        </h2>
+                    
+                    
+                        <a class="author" href="/blog/author/shaolin">
+                            <h3>Shaolin</h3>
+                        </a>
+                    
+                        <span class="date">2026-10-08</span>
+                        <p class="line-litmit-3">把 Composer 的 vendor/ 暴露在網站根目錄下會發生什麼事？2026 HITCON x DEVCORE Wargame 從 167 個熱門 PHP 套件打穿 53 個，回顧實際的串洞手法，並整理如何關掉 vendor/ 的 Web 入口。
+                        </p>
+                    </div>
+                </article>
+              
+
+            </div>
+        </section>
+    </div>
+
+    <!-- footer -->
+    <footer>
+<div class="container footer">
+    <div class="logo">
+        <a href="/">
+            <img src="/images/logo.svg"/>
+        </a>
+        <div class="social">
+            <a href="https://www.facebook.com/D3VC0RE"><i class="icon facebook"></i></a>
+            <a href="https://twitter.com/d3vc0r3"><i class="icon twitter"></i></a>
+        </div>
+    </div>
+
+    <div class="column">
+        <h6 class="mobile_toggle">服務</h6>
+        <ul>
+            <li><a href="/services/red-team/">紅隊演練</a></li>
+            <li><a href="/services/opsr/">主動式產品安全研究</a></li>
+            <li><a href="/services/penetration-test/">滲透測試</a></li>
+            <li><a href="/services/security-consulting/">資安顧問服務</a></li>
+            <li><a href="/services/security-training/">資安教育訓練</a></li>
+        </ul>
+    </div>
+
+    <div class="column">
+        <h6 class="mobile_toggle">研究</h6>
+        <ul>
+            <li><a href="/research/overview/">總覽概要</a></li>
+            <li><a href="/research/awards/">競賽與獎項</a></li>
+            <li><a href="/research/bug-bounty/">企業漏洞回報</a></li>
+            <li><a href="/research/talks/">國際研討會</a></li>
+            <li><a href="/research/cve/">CVE 漏洞列表</a></li>
+        </ul>
+    </div>
+
+    <div class="column">
+        <h6 class="mobile_toggle">公司</h6>
+        <ul>
+            <li><a href="/company/about/">公司簡介</a></li>
+            <li><a href="/company/our-team/">團隊成員</a></li>
+            <li><a href="/company/history/">成就與沿革</a></li>
+            <li><a href="/company/csr/">企業社會責任</a></li>
+            <li><a href="/company/jobs/">工作機會</a></li>
+            <li><a href="/contact/">聯絡我們</a></li>
+        </ul>
+    </div>
+
+    <div class="column">
+        <h6 class="mobile_toggle">新聞</h6>
+        <ul>
+            <li><a href="/blog/">BLOG</a></li>
+            <li><a href="/media-kit/">媒體素材下載</a></li>
+        </ul>
+    </div>
+
+    <!-- divider 分隔線 -->
+    <div class="divider"></div>
+
+    <div class="copyright">
+        <div class="info">
+            <span>© 2026 DEVCORE 戴夫寇爾股份有限公司. <b class="line-block">All rights reserved.</b></span>
+            <span><a href="/privacy-policy/">Privacy Policy</a></span>
+        </div>
+        <div class="lang">
+            <!-- <i class="icon translate"></i>
+            <select>
+                <option value="">Language</option>
+                <option value="">中文</option>
+                <option value="">English</option>
+            </select> -->
+            <span>Language :<a href="/">中文</a>|<a href="/en/">English</a></span>
+        </div>
+    </div>
+
+</div>
+    </footer>
+</body>
+</html>
+

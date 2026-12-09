@@ -1,0 +1,897 @@
+
+
+<!DOCTYPE html>
+<html class="no-js sub-menu">
+
+<head>
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+    <meta charset="utf-8" />
+    <link href="/images/favicon.png" rel="icon" size="32x32">
+    <!-- web fullscreen -->
+    <meta name="apple-mobile-web-app-capable" content="yes"><!-- ios -->
+    <meta name="mobile-web-app-capable" content="yes"><!-- android -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0,user-scalable=0" />
+    <meta name="format-detection" content="telephone=no">
+    <title>Pwn2Own Berlin 2026: How Did We Hack WebKit with and without Codex | DEVCORE</title>
+    <link rel="stylesheet" href="/css/style.css" />
+    <script src="/js/modernizr-custom.js"></script>
+    <script src="/js/jquery-3.6.0.min.js"></script>
+    <script src="/js/site.js"></script>
+    <meta name="description" property="og:description" content="This post walks through the Safari Renderer exploit chain we prepared for Pwn2Own Berlin—one we ultimately had to drop due to registration limits. Using GPT 5.4 (with guardrails) to look into JSC WASM Memory, we accidentally hit a 1-day (CVE-2026-20664) before quickly uncovering a variant UAF 0-day in DFG. We’ll break down how we escaped Gigacage via ScopedArguments, built addrof/fakeobj and AAR/AAW primitives, and paired them with a manually found PAC bypass to take control of Safari’s execution flow." />
+    <meta name="keywords" content="Pwn2Own Berlin 2026, Safari, WebKit, JavaScriptCore, WebAssembly, UAF, Gigacage, ScopedArguments, DFG, addrof, fakeobj, CVE-2026-20664, PAC bypass, GPT 5.4, Codex, LLM" />
+    <meta property="og:site_name" content="DEVCORE 戴夫寇爾" />
+    <meta property="og:title" content="Pwn2Own Berlin 2026: How Did We Hack WebKit with and without Codex | DEVCORE 戴夫寇爾" />
+    <meta property="og:url" content="https://devco.re/blog/2026/12/09/pwn2own-berlin-2026-how-did-we-hack-webkit-with-and-without-codex-en/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://devco.re/assets/img/blog/20261209/cover.png" />
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:site" content="d3vc0r3">
+    <meta name="twitter:title" content="Pwn2Own Berlin 2026: How Did We Hack WebKit with and without Codex | DEVCORE 戴夫寇爾">
+    <meta name="twitter:description" content="This post walks through the Safari Renderer exploit chain we prepared for Pwn2Own Berlin—one we ultimately had to drop due to registration limits. Using GPT 5.4 (with guardrails) to look into JSC WASM Memory, we accidentally hit a 1-day (CVE-2026-20664) before quickly uncovering a variant UAF 0-day in DFG. We’ll break down how we escaped Gigacage via ScopedArguments, built addrof/fakeobj and AAR/AAW primitives, and paired them with a manually found PAC bypass to take control of Safari’s execution flow.">
+    <meta name="twitter:creator" content="d3vc0r3">
+    <meta name="twitter:image" content="https://devco.re/assets/img/blog/20261209/cover.png">
+    <meta name="twitter:domain" content="devco.re">
+    <meta name="google-site-verification" content="lMNi_XT6UmeGqeYI_vLHu5PDRi_uNVfnA2NdDGS4-lM" />
+    <meta name="msvalidate.01" content="119FDBB7730BE45B162515BBB1FF6B33" />
+    <meta name="alexaVerifyID" content="j-Es9N9SD7ckfA2EokOz9SZzhok" />
+    <meta name='yandex-verification' content='4561963cf1d18fe3' />
+    <meta property="fb:admins" content="120968921404653" />
+
+    <link rel="canonical" href="https://devco.re/blog/2026/12/09/pwn2own-berlin-2026-how-did-we-hack-webkit-with-and-without-codex-en/"/>
+    <link rel="alternate" type="application/rss+xml" title="DEVCORE 戴夫寇爾" href="https://devco.re/rss">
+
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-GHXJ9PS005"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+
+      gtag('config', 'G-GHXJ9PS005');
+    </script>
+    <link rel="stylesheet" href="/fonts/inter.css" />
+    <link rel="stylesheet" href="/css/highlighter.css" />
+    <!-- <script src="https://cdn.jsdelivr.net/gh/google/code-prettify@master/loader/run_prettify.js"></script> -->
+</head>
+<body class="en">
+    <!-- 導覽列 start -->
+    <header class="header">
+<div class="container">
+    <!-- logo start -->
+    <div class="logo">
+        <a href="/en/">
+            <img src="/images/logo.svg"/>
+        </a>
+    </div>
+    <!-- logo end -->
+    <!-- 主選單 start -->
+    <nav class="nav">
+        <ul class="menu">
+            <li class="dropdown">
+                <div class="menuLable">
+                    <span>Services<i class="icon arrow_down"></i></span>
+
+                    <div class="menuItem">
+                        <a href="/en/services/red-team/">
+                            <div class="item">
+
+                                <h2>
+                                    <i class="icon menu service-red-team"></i>
+                                    Red Team Assessment
+                                </h2>
+                                <p class="two-line">
+                                    Simulation of real-world attacks to identify vulnerabilities and achieve objectives without disrupting business operations.
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/en/services/opsr/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu service-opsr"></i>
+                                    Offensive Product Security Research
+                                </h2>
+                                <p class="two-line">
+                                    Assess high-risk vulnerabilities across hardware, firmware, and software from an attacker’s perspective—strengthening secure coding and hardening products against advanced threats.
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/en/services/penetration-test/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu service-penetration-test"></i>
+                                    Penetration Testing
+                                </h2>
+                                <p class="two-line">
+                                    Infiltration of designated enterprise systems to uncover potential vulnerabilities and assess the risks or damages.
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/en/services/security-consulting/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu service-security-consulting"></i>
+                                    Security Consulting
+                                </h2>
+                                <p class="two-line">
+                                    Consultation of resource distribution and long-term defensive strategies from the attacker’s perspective.
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/en/services/security-training/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu service-security-training"></i>
+                                    Security Training
+                                </h2>
+                                <p class="two-line">
+                                    Instruction on defending and preventing incidents with the hacker mindset, also the response procedures and analysis of attacks when incidents happen.
+                                </p>
+                            </div>
+                        </a>
+                        <a href="https://training.devco.re/" target="_blank">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu offsec"></i>
+                                    OffSec Advanced Training <i class="icon open-in-new"></i>
+                                </h2>
+                                <p class="two-line">
+                                    Structured in-person (OffSec Live Training) and online training, featuring up-to-date offensive security skills with OffSec certification and resources.
+                                </p>
+                            </div>
+                        </a>
+                    </div>
+                </div>
+            </li>
+
+            <li class="dropdown">
+                <div class="menuLable">
+                    <span>Research<i class="icon arrow_down"></i></span>
+
+                    <div class="menuItem">
+                        <a href="/en/research/overview/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu search-circle"></i>
+                                    Overview
+                                </h2>
+                                <p class="two-line">
+                                    Research of updated cybersecurity techniques and trends, assess the security of products, and evolve the red team with broad experience.
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/en/research/awards/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu badge-check"></i>
+                                    Competitions and Awards
+                                </h2>
+                                <p class="two-line">
+                                    Awards from international cybersecurity competitions.
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/en/research/bug-bounty/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu puzzle"></i>
+                                    Enterprise Vulnerability Reports
+                                </h2>
+                                <p class="two-line">
+                                    Research of the risk of enterprise systems, identification of potential weaknesses, and report to vendors.
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/en/research/talks/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu globe"></i>
+                                    International Conferences
+                                </h2>
+                                <p class="two-line">
+                                    Sharing vulnerability research and security knowledge at international cybersecurity conferences.
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/en/research/cve/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu view-list"></i>
+                                    CVE List
+                                </h2>
+                                <p class="two-line">
+                                    Discovery of critical vulnerabilities in leading international products and services.
+                                </p>
+                            </div>
+                        </a>
+                    </div>
+                </div>
+
+
+            </li>
+
+            <li class="dropdown">
+                <div class="menuLable" href="#">
+                    <span>Company<i class="icon arrow_down"></i></span>
+
+                    <div class="menuItem">
+                        <a href="/en/company/about/">
+                        <div class="item">
+                            <h2>
+                                <i class="icon menu company"></i>
+                                Company Overview
+                            </h2>
+                            <p>
+                                Founded by a world-class white hat hacker team, providing cybersecurity services including Red Team Assessment,  Penetration Testing, Security Consulting, and Security Training.
+                            </p>
+                        </div>
+                        </a>
+                        <a href="/en/company/our-team/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu team"></i>
+                                    Team Members
+                                </h2>
+                                <p class="two-line">
+                                    Composed of cybersecurity experts with the hacker mindset, exploring innovative exploitation techniques with high morality and extreme caution.
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/en/company/history/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu milestone"></i>
+                                    Achievements
+                                </h2>
+                                <p class="two-line">
+                                    DEVCORE has been invited to leading cybersecurity conferences, has uncovered hundreds of critical product vulnerabilities, and helped enterprises improve their defensive capabilities.
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/en/company/csr/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu heart"></i>
+                                    Corporate Social Responsibility
+                                </h2>
+                                <p class="two-line">
+                                    We provide diverse internship channels and programs to nurture the next generation and promote cybersecurity awareness.
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/en/company/jobs/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu briefcase"></i>
+                                    Job Opportunities
+                                </h2>
+                                <p class="two-line">
+                                    Join us to secure the world and improve the cybersecurity industry together.
+                                </p>
+                            </div>
+                        </a>
+                        <a href="https://conf.devco.re/" target="_blank">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu conference"></i>
+                                    DEVCORE CONFERENCE <i class="icon open-in-new"></i>
+                                </h2>
+                                <p class="two-line">
+                                    DEVCORE’s annual technical conference focused on offensive security research, red team insights, and novel attack vectors from real-world operations.
+                                </p>
+                            </div>
+                        </a>
+                    </div>
+                </div>
+            </li>
+            <li class="dropdown">
+                <div class="menuLable">
+                    <span>News<i class="icon arrow_down"></i></span>
+                    <div class="menuItem">
+                        <a href="/en/blog/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu newspaper"></i>
+                                    BLOG
+                                </h2>
+                                <p>
+                                    Latest news
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/en/media-kit/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu download"></i>
+                                    Media Resources
+                                </h2>
+                                <p>
+                                    Media Kit, Logo and Usage Guideline
+                                </p>
+                            </div>
+                        </a>
+                    </div>
+                </div>
+            </li>
+            <li>
+                <a class="menuLable" href="/en/search/">Search</a>
+            </li>
+            <li>
+                <a class="menuLable" href="/en/contact/">Contact</a>
+            </li>
+        </ul>
+    </nav>
+    <!-- 主選單 end -->
+</div>
+
+
+<!-- 手機板選單  start-->
+<nav class="nav-m" id="menu-m">
+    <ul class="menu">
+        <li>
+            <div class="menuLable">
+                <span>Services</span>
+                <div class="menuItem">
+                    <a href="/en/services/red-team/" class="fullwidth">
+                        <div class="item">
+                            <h2>
+                                <i class="icon service-red-team"></i>
+                                Red Team Assessment
+                            </h2>
+                        </div>
+                    </a>
+                    <a href="/en/services/opsr/" class="fullwidth">
+                        <div class="item">
+                            <h2>
+                                <i class="icon service-opsr"></i>
+                                Offensive Product Security Research
+                            </h2>
+                        </div>
+                    </a>
+                    <a href="/en/services/penetration-test/" class="fullwidth">
+                        <div class="item">
+                            <h2>
+                                <i class="icon service-penetration-test"></i>
+                                Penetration Testing
+                            </h2>
+                        </div>
+                    </a>
+                    <a href="/en/services/security-consulting/" class="fullwidth">
+                        <div class="item">
+                            <h2>
+                                <i class="icon service-security-consulting"></i>
+                                Security Consulting
+                            </h2>
+                        </div>
+                    </a>
+                    <a href="/en/services/security-training/" class="fullwidth">
+                        <div class="item">
+                            <h2>
+                                <i class="icon service-security-training"></i>
+                                Security Training
+                            </h2>
+                        </div>
+                    </a>
+                    <a href="https://training.devco.re/" class="fullwidth" target="_blank">
+                        <div class="item">
+                            <h2>
+                                <i class="icon offsec" style="background-color: transparent;"></i>
+                                OffSec Advanced Training
+                                <i class="icon open-in-new" style="margin-left: auto;"></i>
+                            </h2>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </li>
+        <li>
+            <div class="menuLable">
+                <span>Research</span>
+                <div class="menuItem">
+                    <a href="/en/research/overview/" class="fullwidth">
+                        <div class="item">
+                            <h2>Overview</h2>
+                        </div>
+                    </a>
+                    <a href="/en/research/awards/">
+                        <div class="item">
+                            <h2>Competitions and Awards</h2>
+                        </div>
+                    </a>
+                    <a href="/en/research/bug-bounty/">
+                        <div class="item">
+                            <h2>Enterprise Vulnerability Reports</h2>
+                        </div>
+                    </a>
+                    <a href="/en/research/talks/">
+                        <div class="item">
+                            <h2>International Conferences</h2>
+                        </div>
+                    </a>
+                    <a href="/en/research/cve/">
+                        <div class="item">
+                            <h2>CVE List</h2>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </li>
+
+        <li>
+            <div class="menuLable">
+                <span>Company</span>
+                <div class="menuItem">
+                    <a href="/en/company/about/" class="fullwidth">
+                        <div class="item">
+                            <h2>Company Overview</h2>
+                        </div>
+                    </a>
+                    <a href="/en/company/our-team/">
+                        <div class="item">
+                            <h2>Team Members</h2>
+                        </div>
+                    </a>
+                    <a href="/en/company/history/">
+                        <div class="item">
+                            <h2>Achievements</h2>
+                        </div>
+                    </a>
+                    <a href="/en/company/csr/">
+                        <div class="item">
+                            <h2>Corporate Social Responsibility</h2>
+                        </div>
+                    </a>
+                    <a href="/en/company/jobs/">
+                        <div class="item">
+                            <h2>Job Opportunities</h2>
+                        </div>
+                    </a>
+                    <a href="https://conf.devco.re/" class="fullwidth" target="_blank">
+                        <div class="item">
+                            <h2>DEVCORE CONFERENCE</h2>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </li>
+        <li>
+            <div class="menuLable">
+                <span>News</span>
+                <div class="menuItem">
+                    <a href="/en/blog/">
+                        <div class="item">
+                            <h2>BLOG</h2>
+                        </div>
+                    </a>
+                    <a href="/en/media-kit/">
+                        <div class="item">
+                            <h2>Media Resources</h2>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </li>
+        <li>
+            <div class="menuLable">
+                <div class="menuItem">
+                    <a href="/en/search/" class="fullwidth">
+                        <div class="item">
+                            <h2 class="center">
+                                <i class="icon search"></i>
+                                Search
+                            </h2>
+                        </div>
+                    </a>
+                    <a href="/en/contact/" class="fullwidth">
+                        <div class="item">
+                            <h2 class="center">
+                                <i class="icon chat-alt"></i>
+                                Contact
+                            </h2>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </li>
+        <li>
+            <div class="menuLable">
+                <span><i class="icon translate"></i>Language</span>
+                <div class="menuItem">
+                    <a href="/">
+                    <div class="item">
+                        <h2>中文</h2>
+                    </div>
+                    </a>
+                    <a href="/en">
+                        <div class="item">
+                            <h2>English</h2>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </li>
+    </ul>
+</nav>
+<!-- 手機板選單  end-->
+    </header>
+    <!-- 導覽列 end -->
+
+    <!-- tab 選單 start -->
+    <div class="sub-nav">
+        <div class="container">
+            <h1>BLOG</h1>
+            <ul class="tab">
+                <li>
+                    <a href="/en/blog/">All Articles</a>
+                </li>
+                <li>
+                    <a href="/en/blog/category/Tech%20Editorials/">Tech Editorials</a>
+                </li>
+                <li>
+                    <a href="/en/media-kit/">Media Resources</a>
+                </li>
+            </ul>
+        </div>
+    </div>
+    <!-- tab 選單 end -->
+    
+    <div class="main">
+        <!-- 文章外層layer -->
+        <section class="narrow">
+            <!-- 文章 start -->
+            <article class="article_body">
+                <div class="content">
+                    <a class="category" href="/en/blog/category/Tech Editorials">Tech Editorials</a>
+                    <span class="tag">
+
+                      <a href="/en/blog/tag/Pwn2Own/">#Pwn2Own</a> <a href="/en/blog/tag/Safari/">#Safari</a> <a href="/en/blog/tag/WebKit/">#WebKit</a> <a href="/en/blog/tag/RCE/">#RCE</a> <a href="/en/blog/tag/Vulnerability/">#Vulnerability</a> <a href="/en/blog/tag/AI/">#AI</a> 
+                    </span>
+                    <h1>
+                        Pwn2Own Berlin 2026: How Did We Hack WebKit with and without Codex
+                    </h1>
+                    
+                    
+                    <div class="author_detail">
+                        <span class="avatar">
+                            <a href="/en/blog/author/terrynini">
+                                <div class="circle">
+                                    <i class="user" style="background-image: url('/assets/img/avatar/orig/nini.png');" ></i>
+                                </div>
+                            </a>
+                        </span>
+                        <span class="author"><a href="/en/blog/author/terrynini">Terrynini</a></span>
+                        <span class="date">2026-12-09</span>
+                    </div>
+                    
+                    
+                    <div class="article_img">
+                        <img src="https://devco.re/assets/img/blog/20261209/cover.png"/>
+                    </div>
+                    
+
+                    <hr>
+
+                    <!-- 文章內容 -->
+                    <div class="article_content">
+<p><a href="/blog/2026/12/09/pwn2own-berlin-2026-how-did-we-hack-webkit-with-and-without-codex-en/">English Version</a>, <a href="/blog/2026/12/09/pwn2own-berlin-2026-how-did-we-hack-webkit-with-and-without-codex/">中文版本</a></p>
+
+<style>
+    .language-plaintext {
+        background-color: rgba(0, 0, 0, 0.04);
+        padding: 0.2em;
+        font-size: 85%;
+    }
+
+    .highlight {
+        border-left: 2px solid #44D62C !important;
+    }
+</style>
+
+<h2 id="prologue">Prologue</h2>
+
+<p>The LLMs are starting to become good at finding vulnerabilities and writing exploits this year, which lowers the time and experience needed compared to the past. We can see a clue at Pwn2Own Berlin this year. Pwn2Own hit the maximum capacity for the first time in its 19-year history!</p>
+
+<p>There are so many reasons why there are so many people who have exploits for Pwn2Own this year, I think there are mainly three reasons:</p>
+
+<ol>
+  <li>Some targets are really easy: you can use LLMs to find vulnerabilities with simply one prompt. But you likely got the same vulnerability as other teams.</li>
+  <li>LLMs can help narrow the experience gap: some targets are huge, with lots of components, and their architectures are complex. That needs some experience to know where to start. But LLMs can help to some extent, because they read code super fast.</li>
+  <li>Some “textbook” bugs are still there simply because no one has taken a look: some bugs are not that complex, they were not found just because of the complexity of the software, so people didn’t check those places carefully yet.</li>
+</ol>
+
+<p>So, how did the ZDI decide who can participate in Pwn2Own this year? They did it by clarifying the attack scenario by asking a lot of questions. They want to ensure that if they pick you, you have a good chance of success on stage.</p>
+
+<p>And although we prepared exploits for 15 targets:</p>
+<ul>
+  <li>Web Browser - Microsoft Edge (Chromium) w/ Sandbox Escape</li>
+  <li>Web Browser - Apple Safari w/ Renderer Only</li>
+  <li>Server - Microsoft Exchange</li>
+  <li>Server - Microsoft SharePoint</li>
+  <li>Local Escalation of Privilege - Red Hat Enterprise Linux for Workstations</li>
+  <li>Local Escalation of Privilege - Microsoft Windows 11</li>
+  <li>Local Escalation of Privilege - Apple macOS</li>
+  <li>AI Database - Oracle Autonomous AI Database</li>
+  <li>Coding Agent - Anthropic Claude Code</li>
+  <li>Coding Agent - OpenAI Codex</li>
+  <li>Coding Agent - Cursor</li>
+  <li>Local Inference - Ollama</li>
+  <li>Local Inference - LiteLLM</li>
+  <li>Local Inference - LM Studio</li>
+  <li>NVIDIA - Megatron Bridge</li>
+</ul>
+
+<p>We were only allowed to demonstrate four of them, we got 4 tokens:</p>
+
+<ul>
+  <li>A registration token for Browser
+    <ul>
+      <li>We can choose to attack Edge or Safari</li>
+    </ul>
+  </li>
+  <li>A registration token for OS
+    <ul>
+      <li>We can choose to attack RHEL or Windows</li>
+    </ul>
+  </li>
+  <li>A registration token for Exchange</li>
+  <li>A registration token for SharePoint</li>
+</ul>
+
+<p>Since the exploit for Edge is the brilliant full-chain exploit from Orange Tsai, which scores 17.5 points compared to Safari’s 7.5 points, the decision is obvious. Thus, we didn’t have a chance to demonstrate this exploit on stage.</p>
+
+<p>We used GPT 5.4 (with guardrails) to find the vulnerabilities except the PAC bypassing, and just like most people, we don’t have those fancy models willing to do anything for us. And as the old saying goes:</p>
+
+<blockquote>
+  <p>“Premature optimization is the root of all evil”</p>
+
+  <p>— Donald Knuth</p>
+</blockquote>
+
+<p>Right, so we just slammed a simple prompt, something like <code class="language-plaintext highlighter-rouge">There are critical vulns … Go!</code>, to tell the LLM to find a vulnerability. Then we got the first vulnerability to exploit!</p>
+
+<h2 id="the-first-vulnerability-wasm-memory-uaf">The First Vulnerability: WASM Memory UAF</h2>
+
+<p>When we wrote some JavaScript like the following to allocate memory for WASM.</p>
+
+<div class="language-javascript highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="c1">// 1. Allocate 1 page (64 KiB) initially, max 2 pages (128 KiB)</span>
+<span class="kd">const</span> <span class="nx">memory</span> <span class="o">=</span> <span class="k">new</span> <span class="nx">WebAssembly</span><span class="p">.</span><span class="nx">Memory</span><span class="p">({</span> <span class="na">initial</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="na">maximum</span><span class="p">:</span> <span class="mi">2</span> <span class="p">});</span>
+
+<span class="c1">// 2. Create a TypedArray view over the underlying ArrayBuffer</span>
+<span class="kd">const</span> <span class="nx">uint32View</span> <span class="o">=</span> <span class="k">new</span> <span class="nb">Uint32Array</span><span class="p">(</span><span class="nx">memory</span><span class="p">.</span><span class="nx">buffer</span><span class="p">);</span>
+<span class="kd">const</span> <span class="nx">uint8View</span> <span class="o">=</span> <span class="k">new</span> <span class="nb">Uint8Array</span><span class="p">(</span><span class="nx">memory</span><span class="p">.</span><span class="nx">buffer</span><span class="p">);</span>
+
+<span class="c1">// 3. Write data using the 32-bit view</span>
+<span class="nx">uint32View</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="mh">0x12345678</span><span class="p">;</span>
+<span class="nx">uint32View</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="mi">42</span><span class="p">;</span>
+</code></pre></div></div>
+
+<p>The corresponding object for <code class="language-plaintext highlighter-rouge">memory</code> in JSC is <code class="language-plaintext highlighter-rouge">JSWebAssemblyMemory</code>, the backing store is managed by the <code class="language-plaintext highlighter-rouge">BufferMemoryHandle</code>. And the <code class="language-plaintext highlighter-rouge">JSWebAssemblyMemory</code> also has an <code class="language-plaintext highlighter-rouge">ArrayBuffer</code> member to support the memory view, a <code class="language-plaintext highlighter-rouge">TypedArray</code> view in this example, in JavaScript. It can be illustrated like this:</p>
+
+<p><img src="/assets/img/blog/20261209/7e24824b74c4d00bf727e8f0d50aefd9.png" alt="" /></p>
+
+<p>The point of the vulnerability is the <code class="language-plaintext highlighter-rouge">m_data</code> in <code class="language-plaintext highlighter-rouge">ArrayBufferContents</code>.</p>
+
+<p>The vulnerability happened when someone tried to grow the size of memory. There are two ways to grow memory: signaling grow and bounds-checking grow.</p>
+
+<p>In signaling grow, only the memory size is updated because the space for that memory was preserved at the beginning when <code class="language-plaintext highlighter-rouge">new WebAssembly.Memory({ initial: 1, maximum: 2 });</code> was executed, there is no need to move the buffer. It only needs to update the size to enable more memory.</p>
+
+<p>The other mode is bounds-checking grow, which would trigger the vulnerability. In bounds-checking grow, JSC  allocates a new <code class="language-plaintext highlighter-rouge">BufferMemoryHandle</code> that points to a new buffer for memory growth and updates <code class="language-plaintext highlighter-rouge">m_memoryHandle</code> and <code class="language-plaintext highlighter-rouge">m_jsizeInBytes</code> in the <code class="language-plaintext highlighter-rouge">ArrayBufferContents</code>. Right, it never updates <code class="language-plaintext highlighter-rouge">m_data</code>, which gives us a powerful UAF.</p>
+
+<p><img src="/assets/img/blog/20261209/3d286153392b269b7e4347c67b30ac6c.png" alt="" /></p>
+
+<p>To exploit this UAF, we only need to declare a <code class="language-plaintext highlighter-rouge">TypedArray</code> view in JS, then any read/write operation on the <code class="language-plaintext highlighter-rouge">TypedArray</code> would manipulate the freed memory. What’s more, because the memory size has been updated, we can control not only the freed memory itself, but also the next few pages of the freed memory.</p>
+
+<p>The size of a WASM page here is 64 KiB, and because the vulnerability is very stable, we can trigger it multiple times, the actual memory size that we can control is “how many times you trigger the vulnerability” times 64 KiB. And that’s powerful.</p>
+
+<h3 id="escaping-from-gigacage-by-scopedarguments">Escaping from Gigacage by <code class="language-plaintext highlighter-rouge">ScopedArguments</code></h3>
+
+<p>The next step is to escape the primitive gigacage. The pointers we mentioned are actually not real pointers, they are just offsets in the Gigacage, so we can’t write outside the Gigacage. And most objects in Gigacage are just some data or buffer,  there is no metadata used by the JavaScript engine there, so you can’t use them to upgrade your exploitation to gain an addrof or a fakeobj primitive.</p>
+
+<p>There are still some objects in Gigacage that might help us to escape from Gigacage. The <code class="language-plaintext highlighter-rouge">ScopedArguments</code> is one of them, it’s the implementation of <a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Functions/arguments">the arguments object</a> in JSC. Here is an example of the arguments object:</p>
+
+<div class="language-javascript highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="kd">function</span> <span class="nx">demo</span><span class="p">(</span><span class="nx">x</span><span class="p">)</span> <span class="p">{</span>
+    <span class="kd">function</span> <span class="nx">getX</span><span class="p">()</span> <span class="p">{</span> <span class="k">return</span> <span class="nx">x</span><span class="p">;</span> <span class="p">}</span>
+    <span class="c1">// In non-strict mode, mutating the 'arguments' object also updates </span>
+    <span class="c1">// the corresponding named parameter ('x' becomes 7)</span>
+    <span class="nx">arguments</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="mi">7</span><span class="p">;</span>
+
+    <span class="c1">// Returns the updated value of 'x'</span>
+    <span class="k">return</span> <span class="nx">getX</span><span class="p">();</span>
+<span class="p">}</span>
+
+<span class="c1">// Passes 1 as the initial value of 'x', which gets overwritten to 7</span>
+<span class="nx">demo</span><span class="p">(</span><span class="mi">1</span><span class="p">);</span> <span class="c1">// 7</span>
+</code></pre></div></div>
+
+<p>From the JSC aspect, when we access the ‘i’th element of the arguments object in JavaScript, the JSC will look up the <code class="language-plaintext highlighter-rouge">ScopedArgumentsTable</code> to find the slot number in <code class="language-plaintext highlighter-rouge">ScopeOffset</code>, let’s assume the slot number is k here. Then JSC uses slot k to access the variable in <code class="language-plaintext highlighter-rouge">JSLexicalEnvironment</code>. What helps us escape Gigacage is that <code class="language-plaintext highlighter-rouge">ScopeOffset</code> is in Gigacage, while <code class="language-plaintext highlighter-rouge">JSLexicalEnvironment</code> is in <code class="language-plaintext highlighter-rouge">Heap::cellSpace</code>.</p>
+
+<p><img src="/assets/img/blog/20261209/4cb6d2454096a13dcab3b85d19718fa8.png" alt="" /></p>
+
+<p>Now, if we can use the UAF vulnerability to overwrite the slot number in <code class="language-plaintext highlighter-rouge">ScopeOffset</code> to a number larger than the size of the <code class="language-plaintext highlighter-rouge">variables</code> array in <code class="language-plaintext highlighter-rouge">JSLexicalEnvironment</code>, we can access those juicy objects in <code class="language-plaintext highlighter-rouge">Heap::cellSpace</code>.</p>
+
+<h3 id="the-addrof-and-fakeobj-primitive">The addrof and fakeobj primitive</h3>
+
+<p>We can access objects in <code class="language-plaintext highlighter-rouge">Heap::cellSpace</code>. Then, we leveraged <code class="language-plaintext highlighter-rouge">JSWebAssemblyArray</code> to gain the addrof and fakeobj primitive because the data and metadata of <code class="language-plaintext highlighter-rouge">JSWebAssemblyArray</code> are linear in memory, there is no need to construct an extra butterfly or deal with some complex structure. It’s a good object for exploitation.</p>
+
+<p><img src="/assets/img/blog/20261209/c7adc1bb1bf77ac7dcfbc8dbc5dc87b7.png" alt="" /></p>
+
+<p>We have an addrof primitive by:</p>
+
+<ol>
+  <li>Overwriting the slot number in <code class="language-plaintext highlighter-rouge">ScopeOffset</code>, so accessing an element in arguments would actually access the element in <code class="language-plaintext highlighter-rouge">JSWebAssemblyArray</code>. For example, we can make accessing <code class="language-plaintext highlighter-rouge">arguments[0]</code> point to the element in <code class="language-plaintext highlighter-rouge">JSWebAssemblyArray</code> with index <code class="language-plaintext highlighter-rouge">0</code>.</li>
+  <li>Assigning the object you want to get the address to arguments, like <code class="language-plaintext highlighter-rouge">arguments[0] = String("NiNi");</code>.</li>
+  <li>The <code class="language-plaintext highlighter-rouge">JSValue</code>, which is the address of the string here, of <code class="language-plaintext highlighter-rouge">String("NiNi")</code> would be stored in the <code class="language-plaintext highlighter-rouge">JSWebAssemblyArray</code>.</li>
+  <li>Combining the values of elements at indices 0 and 1 in <code class="language-plaintext highlighter-rouge">JSWebAssemblyArray</code>, you now get the address of <code class="language-plaintext highlighter-rouge">String("NiNi")</code>.</li>
+</ol>
+
+<p>And you can also get a fakeobj primitive by reversing steps 2~4: put the object you want to fake in <code class="language-plaintext highlighter-rouge">JSWebAssemblyArray</code>, then take it out from the argument object like <code class="language-plaintext highlighter-rouge">fakeobj = arguments[i];</code>.</p>
+
+<h3 id="here-we-go-again">Here we go again</h3>
+
+<p>As always, we found something weird or unexpected before we had a chance to get on the Pwn2Own stage. When we ran the exploit on the latest version of Safari, it failed.</p>
+
+<p>Then I suddenly realized that I cloned the main branch of the WebKit github repository accidentally 🤡. For those who have never cloned WebKit, the main branch isn’t the code used by the latest Safari, and Safari has lots of patches that won’t be merged into the main branch immediately.</p>
+
+<p>And yes, the vulnerability we found was actually fixed a few months ago, it is <a href="https://support.apple.com/en-hk/126792#:~:text=CVE%2D2026%2D20664">CVE-2026-20664</a>. So what we found was a 1-day.</p>
+
+<p>By the way, we found it was mislabelled as an out-of-bounds write, and Ron Masas of Imperva also found the vulnerability independently. They wrote a <a href="https://www.imperva.com/blog/hacking-safari-with-gpt-5-4/">blog</a> about it, but only used the vulnerability to defeat cross-origin.</p>
+
+<h2 id="the-second-vulnerability-wasm-memory-uaf-again">The Second Vulnerability: WASM Memory UAF again</h2>
+
+<p>But we quickly found the second vulnerability. It turned out that although the vulnerability was fixed, a variant still existed in DFG. DFG is an optimization tier of JSC. When a function is hot, meaning it has been executed many times, JSC wants to optimize that piece of code, and the DFG is where WebKit uses data flow graph IR to optimize hot code.</p>
+
+<p>As we mentioned earlier, <code class="language-plaintext highlighter-rouge">ArrayBuffer</code> exists for memory views like <code class="language-plaintext highlighter-rouge">TypedArray</code>. During <code class="language-plaintext highlighter-rouge">TypedArray</code> initialization, JSC copies <code class="language-plaintext highlighter-rouge">m_data</code> from <code class="language-plaintext highlighter-rouge">ArrayBuffer</code> to the <code class="language-plaintext highlighter-rouge">TypedArray</code>’s <code class="language-plaintext highlighter-rouge">m_vector</code>. Thus, they point to the same address in Gigacage.</p>
+
+<p>The bug occurs when a function is hot, and JSC tries to optimize it with DFG. The member <code class="language-plaintext highlighter-rouge">m_vector</code> of <code class="language-plaintext highlighter-rouge">TypedArray</code> is falsely labeled as <code class="language-plaintext highlighter-rouge">ConstantStoragePointer</code>, so the DFG thinks <code class="language-plaintext highlighter-rouge">m_vector</code> always points to the same address.</p>
+
+<p>Thus, if we trigger bounds-checking grow after DFG optimization, the buffer gets a new address. The <code class="language-plaintext highlighter-rouge">m_data</code> would be updated, since the old vulnerability has been fixed. But because the DFG thought <code class="language-plaintext highlighter-rouge">m_vector</code> wouldn’t be updated, it still used the old address, causing the UAF.</p>
+
+<p><img src="/assets/img/blog/20261209/439098fbd868192e18a7445137f193b3.png" alt="" /></p>
+
+<p>The vulnerability is on the same path as the first vulnerability, so the exploit still worked. All we need to do is warm up a function that read/write the <code class="language-plaintext highlighter-rouge">TypedArray</code>, which triggers the buggy optimization in DFG, then we can have the addrof and fakeobj primitives again.</p>
+
+<div class="language-javascript highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="kd">function</span> <span class="nx">warmUp</span><span class="p">()</span> <span class="p">{</span>
+    <span class="k">for</span> <span class="p">(</span><span class="kd">let</span> <span class="nx">i</span> <span class="o">=</span> <span class="mi">0</span><span class="p">;</span> <span class="nx">i</span> <span class="o">&lt;</span> <span class="mi">200</span><span class="nx">_000</span><span class="p">;</span> <span class="nx">i</span><span class="o">++</span><span class="p">)</span>       
+    <span class="p">{</span>
+      <span class="c1">// read/write the TypedArray</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+
+<span class="c1">// then make the memory grow here</span>
+</code></pre></div></div>
+
+<h3 id="arbitrary-address-readwrite">Arbitrary Address Read/Write</h3>
+
+<p>Shout out to @Sil3nt_root for his brilliant <a href="https://github.com/RRR3d/DarkSword">Analysis of DarkSword</a>. It’s not trivial to gain arbitrary address read/write even with addrof and a fakeobj primitive. We just reused the tricks of DarkSword here:</p>
+
+<ul>
+  <li>Use JSString/StringImpl for arbitrary address reads (AAR).</li>
+  <li>Use a JSArray named-property store through its Butterfly for arbitrary address writes (AAW).</li>
+  <li>Unset <code class="language-plaintext highlighter-rouge">Heap::m_isSafeToCollect</code> to prevent GC-related crashes.</li>
+</ul>
+
+<h2 id="demo">Demo</h2>
+
+<p>To really control the program counter of Safari, we need PAC bypassing, but we don’t have much space in this article, we suggest you watch the <a href="https://youtu.be/qNzEr_LwTM4?si=TIXfeec42OIKx_Am&amp;t=1231">video of the POC conference</a> to learn the details of the PAC bypassing we used here, which was found by @h3xr4bb1t. He was inspired by CVE-2024-27834 from Manfred Paul (@_manfp), and LLMs at the time still couldn’t identify the PAC bypass, so watch the video to see how @h3xr4bb1t solved the puzzle.</p>
+
+<p>Here is the exploit demo where we print the content of <code class="language-plaintext highlighter-rouge">/etc/passwd</code>. (Still in a sandbox, it’s a requirement for the Pwn2Own event)</p>
+
+<iframe width="100%" height="315" src="https://www.youtube.com/embed/gv_MwaeoEds" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen=""></iframe>
+
+                    </div>
+                    <!-- 文章內容 -->
+                </div>
+            </article>
+            <!-- 文章 end -->
+        </section>
+        
+         <!-- 作者 -->
+        <section>
+            <div class="container article_footer">
+                <div class="author_info">
+                    <a href="/en/blog/author/terrynini">
+                        <div class="circle" style="background-image: url(/assets/img/avatar/orig/nini.png);"></div>
+                    </a>
+                    <div>
+                        <a class="author" href="/en/blog/author/terrynini">
+                            <h3>Terrynini</h3>
+                        </a>
+                        <span>Security Researcher</span>
+                        <p>
+                            I’m NiNi, hunting the demons that lurk in your binary every day. <br>๛ฅ(=ˇωˇ=)ฅ
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+        
+
+    </div>
+
+    <!-- footer -->
+    <footer>
+<div class="container footer">
+    <div class="logo">
+        <a href="/en/">
+            <img src="/images/logo.svg"/>
+        </a>
+        <div class="social">
+            <a href="https://www.facebook.com/D3VC0RE"><i class="icon facebook"></i></a>
+            <a href="https://twitter.com/d3vc0r3"><i class="icon twitter"></i></a>
+        </div>
+    </div>
+
+    <div class="column">
+        <h6 class="mobile_toggle">Services</h6>
+        <ul>
+            <li><a href="/en/services/red-team/">Red Team Assessment</a></li>
+            <li><a href="/en/services/opsr/">Offensive Product Security Research</a></li>
+            <li><a href="/en/services/penetration-test/">Penetration Testing</a></li>
+            <li><a href="/en/services/security-consulting/">Security Consulting</a></li>
+            <li><a href="/en/services/security-training/">Security Training</a></li>
+        </ul>
+    </div>
+
+    <div class="column">
+        <h6 class="mobile_toggle">Research</h6>
+        <ul>
+            <li><a href="/en/research/overview/">Overview</a></li>
+            <li><a href="/en/research/awards/">Competitions and Awards</a></li>
+            <li><a href="/en/research/bug-bounty/">Enterprise Vulnerability Reports</a></li>
+            <li><a href="/en/research/talks/">International Conferences</a></li>
+            <li><a href="/en/research/cve/">CVE List</a></li>
+        </ul>
+    </div>
+
+    <div class="column">
+        <h6 class="mobile_toggle">Company</h6>
+        <ul>
+            <li><a href="/en/company/about/">Company Overview</a></li>
+            <li><a href="/en/company/our-team/">Team Members</a></li>
+            <li><a href="/en/company/history/">Achievements</a></li>
+            <li><a href="/en/company/csr/">Corporate Social Responsibility</a></li>
+            <li><a href="/en/company/jobs/">Job Opportunities</a></li>
+            <li><a href="/en/contact/">Contact</a></li>
+        </ul>
+    </div>
+
+    <div class="column">
+        <h6 class="mobile_toggle">News</h6>
+        <ul>
+            <li><a href="/en/blog/">Blog</a></li>
+            <li><a href="/en/media-kit/">Media Resources</a></li>
+        </ul>
+    </div>
+
+    <!-- divider 分隔線 -->
+    <div class="divider"></div>
+
+    <div class="copyright">
+        <div class="info">
+            <span>© 2026 DEVCORE <b class="line-block">All rights reserved.</b></span>
+            <span><a href="/en/privacy-policy/">Privacy Policy</a></span>
+        </div>
+        <div class="lang">
+            <!-- <i class="icon translate"></i>
+            <select>
+                <option value="">Language</option>
+                <option value="">中文</option>
+                <option value="">English</option>
+            </select> -->
+            <span>Language :<a href="/">中文</a>|<a href="/en/">English</a></span>
+        </div>
+    </div>
+
+</div>
+    </footer>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+

